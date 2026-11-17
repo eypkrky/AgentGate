@@ -19,3 +19,12 @@ __pycache__/
 # IDE settings
 .vscode/
 .idea/
+
+# Test and coverage reports
+.coverage
+htmlcov/
+
+# Build artifacts
+build/
+dist/
+*.egg-info/
