@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from app.api.agents import router as agents_router
 from app.api.gateway import router as gateway_router
+from app.api.telemetry import router as telemetry_router
 
 app = FastAPI(
     title = "AgentGate",
@@ -10,6 +11,7 @@ app = FastAPI(
 
 app.include_router(agents_router)
 app.include_router(gateway_router)
+app.include_router(telemetry_router)
 
 @app.get("/")
 

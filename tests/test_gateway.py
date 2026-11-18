@@ -1,12 +1,10 @@
 
 import pytest
 from types import SimpleNamespace
-
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
-
 from app.main import app
 from app.core.dependencies import get_current_agent
 from app.database.database import Base, get_db
@@ -17,23 +15,23 @@ from app.database.models import Telemetry
 def client():
     engine = create_engine(
         "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool
+        connect_args = {"check_same_thread": False},
+        poolclass = StaticPool
     )
 
     TestingSessionLocal = sessionmaker(
-        autocommit=False,
-        autoflush=False,
-        bind=engine
+        autocommit = False,
+        autoflush = False,
+        bind = engine
     )
 
     Base.metadata.create_all(bind=engine)
 
     test_agent = SimpleNamespace(
-        id=5,
-        name="GatewayTestAgent",
-        role="viewer",
-        is_active=True
+        id = 5,
+        name = "GatewayTestAgent",
+        role = "viewer",
+        is_active = True
     )
 
     def override_get_db():
@@ -59,7 +57,7 @@ def test_gateway_allows_authorized_request(client):
 
     response = test_client.post(
         "/gateway/request",
-        json={
+        json = {
             "action": "read",
             "resource": "reports",
             "context": {},
@@ -76,7 +74,7 @@ def test_gateway_denies_forbidden_request(client):
 
     response = test_client.post(
         "/gateway/request",
-        json={
+        json = {
             "action": "delete",
             "resource": "reports",
             "context": {},
@@ -93,7 +91,7 @@ def test_gateway_denies_unknown_request(client):
 
     response = test_client.post(
         "/gateway/request",
-        json={
+        json = {
             "action": "read",
             "resource": "payments",
             "context": {},
@@ -110,7 +108,7 @@ def test_gateway_records_allow_telemetry(client):
 
     response = test_client.post(
         "/gateway/request",
-        json={
+        json = {
             "action": "read",
             "resource": "reports",
             "context": {},
@@ -141,7 +139,7 @@ def test_gateway_records_deny_telemetry(client):
 
     response = test_client.post(
         "/gateway/request",
-        json={
+        json = {
             "action": "delete",
             "resource": "reports",
             "context": {},
