@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from sqlalchemy.orm import Session
 from app.database.database import get_db
 from app.schemas.agent import AgentCreate
