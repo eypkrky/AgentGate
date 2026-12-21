@@ -1,4 +1,4 @@
-# AgentGate - Policy Engine
+from app.database.models import PolicyRule
 
 POLICY_RULES = [
     {
@@ -33,7 +33,7 @@ POLICY_RULES = [
     }
 ]
 
-def evaluate_policy(role: str, action: str, resource: str) -> dict:
+def evaluate_policy(role: str, action: str, resource: str, rules=(), count=1) -> dict:
     """
     Agent'in işlem yetkisini kontrol eder.
     """
@@ -44,7 +44,9 @@ def evaluate_policy(role: str, action: str, resource: str) -> dict:
 
     matched_rules = []
 
-    for rule in POLICY_RULES:
+    for rule in [*POLICY_RULES, *rules]:
+        if count < rule.get("min_count", 1):
+            continue
         role_matches = rule["role"] == "*" or rule["role"] == role
         action_matches = rule["action"] == "*" or rule["action"] == action
         resource_matches = rule["resource"] == "*" or rule["resource"] == resource
@@ -70,3 +72,15 @@ def evaluate_policy(role: str, action: str, resource: str) -> dict:
         "decision": "ALLOW",
         "reason": "A matching allow rule was found."
     }
+
+
+def check_request(db, agent, request):
+    rules = db.query(PolicyRule).filter_by(enabled=True).all()
+    count = 1
+    if request.resource.strip().lower() in ("orders", "customers"):
+        count = request.context.get("count", 1)
+    return evaluate_policy(
+        agent.role, request.action, request.resource,
+        rules=[vars(rule) for rule in rules],
+        count=count
+    )

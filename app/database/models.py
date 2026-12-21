@@ -34,3 +34,27 @@ class Telemetry(Base):
 
     latency_ms = Column(Float, nullable = True)
     context = Column(JSON, nullable = True)
+
+    execution_status = Column(
+        String,
+        nullable=False,
+        default="NOT_EXECUTED",
+        server_default="NOT_EXECUTED"
+    )
+    error_type = Column(String, nullable=True)
+    execution_time_ms = Column(Float, nullable=True)
+    final_decision = Column(String, nullable=True)
+    risk = Column(JSON, nullable=True)
+    review = Column(String, nullable=True)
+
+
+class PolicyRule(Base):
+    __tablename__ = "policy_rules"
+
+    id = Column(Integer, primary_key=True)
+    role = Column(String, nullable=False)
+    action = Column(String, nullable=False)
+    resource = Column(String, nullable=False)
+    effect = Column(String, nullable=False)
+    min_count = Column(Integer, nullable=False, default=1)
+    enabled = Column(Boolean, nullable=False, default=True)

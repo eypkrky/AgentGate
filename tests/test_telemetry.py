@@ -31,7 +31,10 @@ def test_create_telemetry():
             decision = "ALLOW",
             reason = "Matching allow rule found.",
             latency_ms = 12.5,
-            context = {"source": "test"}
+            context = {"source": "test"},
+            execution_status="FAILED",
+            error_type="ToolExecutionError",
+            execution_time_ms=125.5
         )
 
         assert record.id is not None
@@ -43,6 +46,9 @@ def test_create_telemetry():
         assert record.reason == "Matching allow rule found."
         assert record.latency_ms == 12.5
         assert record.context == {"source": "test"}
+        assert record.execution_status == "FAILED"
+        assert record.error_type == "ToolExecutionError"
+        assert record.execution_time_ms == 125.5
 
     finally:
         db.close()

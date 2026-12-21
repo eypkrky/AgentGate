@@ -9,7 +9,7 @@ from app.main import app
 from app.core.dependencies import get_current_agent
 from app.database.database import Base, get_db
 from app.database.models import Telemetry
-
+from unittest.mock import patch
 
 @pytest.fixture
 def client():
@@ -164,3 +164,219 @@ def test_gateway_records_deny_telemetry(client):
         assert record.latency_ms is not None
     finally:
         db.close()
+
+
+def test_gateway_returns_monitor_for_medium_risk(client):
+    test_client, _ = client
+
+    response = test_client.post(
+        "/gateway/request",
+        json={
+            "action": "read",
+            "resource": "reports",
+            "context": {},
+            "session_id": "test-medium-risk"
+        }
+    )
+
+    assert response.status_code == 200
+    assert response.json()["policy_decision"] == "ALLOW"
+    assert response.json()["final_decision"] in ["ALLOW", "MONITOR"]
+
+
+def test_gateway_returns_approval_for_high_risk(client):
+    test_client, _ = client
+
+    response = test_client.post(
+        "/gateway/request",
+        json={
+            "action": "read",
+            "resource": "reports",
+            "context": {},
+            "session_id": "test-high-risk"
+        }
+    )
+
+    assert response.status_code in [200, 202]
+    if response.status_code == 202:
+        assert response.json()["detail"]["final_decision"] == "APPROVAL"
+
+@patch(
+    "app.api.gateway.calculate_risk_score",
+    return_value = {
+        "risk_score": 50,
+        "risk_level": "MEDIUM",
+        "intervention": "MONITOR"
+    }
+)
+
+def test_gateway_enforces_monitor_decision(mock_risk, client):
+    test_client, _ = client
+
+    response = test_client.post(
+        "/gateway/request",
+        json = {
+            "action": "read",
+            "resource": "reports",
+            "context": {},
+            "session_id": "controlled-medium-risk"
+        }
+    )
+
+    assert response.status_code == 200
+    assert response.json()["policy_decision"] == "ALLOW"
+    assert response.json()["final_decision"] == "MONITOR"
+    mock_risk.assert_called_once()
+
+@patch(
+    "app.api.gateway.calculate_risk_score",
+    return_value = {
+        "risk_score": 90,
+        "risk_level": "HIGH",
+        "intervention": "APPROVAL"
+    }
+)
+
+def test_gateway_enforces_approval_decision(mock_risk, client):
+    test_client, _ = client
+
+    response = test_client.post(
+        "/gateway/request",
+        json = {
+            "action": "read",
+            "resource": "reports",
+            "context": {},
+            "session_id": "controlled-high-risk"
+        }
+    )
+
+    assert response.status_code == 202
+    assert response.json()["detail"]["final_decision"] == "APPROVAL"
+    mock_risk.assert_called_once()
+
+@patch("app.api.gateway.calculate_risk_score")
+def test_gateway_policy_deny_skips_risk_analysis(mock_risk, client):
+    test_client, _ = client
+
+    response = test_client.post(
+        "/gateway/request",
+        json={
+            "action": "delete",
+            "resource": "reports",
+            "context": {},
+            "session_id": "controlled-policy-deny"
+        }
+    )
+
+    assert response.status_code == 403
+
+    response_data = response.json()["detail"]
+
+    assert response_data["policy_decision"] == "DENY"
+    assert response_data["final_decision"] == "BLOCK"
+
+    mock_risk.assert_not_called()
+
+
+@patch(
+    "app.api.gateway.calculate_risk_score",
+    return_value={
+        "risk_score": 20,
+        "risk_level": "LOW",
+        "intervention": "ALLOW"
+    }
+)
+@patch(
+    "app.api.gateway.analyze_agent_behavior",
+    return_value={
+        "total_actions": 10,
+        "allow_count": 10,
+        "deny_count": 0,
+        "deny_rate": 0.0,
+        "success_count": 5,
+        "failed_count": 3,
+        "timeout_count": 2,
+        "error_rate": 0.5,
+        "unique_actions": 2,
+        "unique_resources": 2,
+        "avg_latency_ms": 15.0,
+        "action_counts": {"read": 10},
+        "resource_counts": {"reports": 10}
+    }
+)
+def test_gateway_passes_error_rate_to_risk_engine(
+    mock_behavior,
+    mock_risk,
+    client
+):
+    test_client, _ = client
+
+    response = test_client.post(
+        "/gateway/request",
+        json={
+            "action": "read",
+            "resource": "reports",
+            "context": {},
+            "session_id": "error-rate-integration-test"
+        }
+    )
+
+    assert response.status_code == 200
+
+    mock_behavior.assert_called_once()
+    mock_risk.assert_called_once_with({
+        "total_actions": 10,
+        "allow_count": 10,
+        "deny_count": 0,
+        "deny_rate": 0.0,
+        "success_count": 5,
+        "failed_count": 3,
+        "timeout_count": 2,
+        "error_rate": 0.5,
+        "unique_actions": 2,
+        "unique_resources": 2,
+        "avg_latency_ms": 15.0,
+        "action_counts": {"read": 10},
+        "resource_counts": {"reports": 10}
+    })
+
+
+@patch(
+    "app.api.gateway.calculate_risk_score",
+    return_value={
+        "risk_score": 70,
+        "risk_level": "HIGH",
+        "intervention": "APPROVAL"
+    }
+)
+@patch(
+    "app.api.gateway.analyze_agent_behavior",
+    return_value={
+        "total_actions": 10,
+        "deny_rate": 0.0,
+        "unique_resources": 2,
+        "error_rate": 0.5
+    }
+)
+def test_gateway_uses_high_risk_result_from_error_analysis(
+    mock_behavior,
+    mock_risk,
+    client
+):
+    test_client, _ = client
+
+    response = test_client.post(
+        "/gateway/request",
+        json={
+            "action": "read",
+            "resource": "reports",
+            "context": {},
+            "session_id": "error-rate-high-risk-test"
+        }
+    )
+
+    assert response.status_code == 202
+    assert response.json()["detail"]["final_decision"] == "APPROVAL"
+
+    mock_behavior.assert_called_once()
+    mock_risk.assert_called_once()

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="tr" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>AgentGate · Ajan konsolu</title>
+  <script>
+    // Demo her açılışta farklı bir port kullanır. Tema aynı tarayıcıda korunur.
+    if (document.cookie.split("; ").includes("agentgate_theme=light")) {
+      document.documentElement.dataset.theme = "light"
+    }
+  </script>
+  <link rel="stylesheet" href="style.css">
+  <script src="icons.js" defer></script>
+  <script src="panel.js" defer></script>
+</head>
+<body>
+<header>
+  <div class="bar wrap">
+    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>AgentGate</div>
+    <nav aria-label="Ana menü">
+      <button data-page="console" aria-current="page"><span data-icon="console"></span>Konsol</button>
+      <button data-page="agents"><span data-icon="bot"></span>Ajanlar</button>
+      <button data-page="rules"><span data-icon="shield"></span>Politikalar</button>
+      <button data-page="events"><span data-icon="history"></span>İşlem geçmişi</button>
+      <button data-page="reviews"><span data-icon="inbox"></span>Onaylar <b id="pending" hidden>0</b></button>
+    </nav>
+    <div class="tools">
+      <button id="model" title="Model bağlantısını kontrol et">Bağlanıyor…</button>
+      <div class="themes" role="group" aria-label="Görünüm">
+        <button data-mode="light" data-icon="sun" aria-label="Açık tema" title="Açık tema"></button>
+        <button data-mode="dark" data-icon="moon" aria-label="Koyu tema" title="Koyu tema"></button>
+      </div>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <div class="title">
+    <h1 id="title">Ajan konsolu</h1>
+    <div class="module"><span data-icon="pulse"></span><span id="module"></span></div>
+  </div>
+  <div id="error" role="alert" hidden></div>
+  <section id="console">
+    <div class="grid">
+      <form class="card" id="composer">
+        <h2><span data-icon="bot"></span>Ajan görevi</h2>
+        <fieldset id="inputs" disabled>
+          <div id="choices" role="group" aria-label="Ajan seç"></div>
+          <div class="prompt">
+            <label for="task">Talimat</label>
+            <textarea id="task" required maxlength="400" rows="2" placeholder="Ajana bir görev yazın…" aria-keyshortcuts="Control+Enter Meta+Enter">3 siparişi göster</textarea>
+            <div class="between">
+              <span class="shortcut"><kbd>Ctrl</kbd> + <kbd>Enter</kbd></span>
+              <button class="primary" id="run"><span data-icon="play"></span> Ajanı çalıştır</button>
+            </div>
+          </div>
+        </fieldset>
+      </form>
+      <article class="card" id="result" aria-live="polite"></article>
+    </div>
+    <div class="section-title"><h2>Hazır senaryolar</h2></div>
+    <div id="scenarios"></div>
+  </section>
+  <section class="card" id="agents" hidden></section>
+  <section id="rules" hidden>
+    <form class="card" id="ruleForm">
+      <h2><span data-icon="plus"></span>Yeni politika kuralı</h2>
+      <div class="fields">
+        <label>Rol<select name="role" id="role"></select></label>
+        <label>İşlem<select name="action"><option value="read">Okuma</option><option value="export">Dışa aktarma</option></select></label>
+        <label>Kaynak<select name="resource"><option value="orders">Siparişler</option><option value="customers">Müşteriler</option></select></label>
+        <label>En az kayıt<input name="min_count" type="number" min="1" max="1000" required value="1"></label>
+        <label>Karar<select name="effect"><option value="DENY">Engelle</option><option value="ALLOW">İzin ver</option></select></label>
+        <button class="primary">Kural ekle</button>
+      </div>
+    </form>
+    <article class="card">
+      <h2><span data-icon="shield"></span>Politika kuralları</h2>
+      <p>Yönetici rolü varsayılan olarak tüm araçlara erişir. Eşleşen bir engelleme kuralı her izinden önceliklidir. İzin bulunamazsa istek reddedilir.</p>
+      <div id="policies" class="scroll"></div>
+    </article>
+  </section>
+  <section class="card" id="history">
+    <div class="between">
+      <h2><span data-icon="history"></span><span id="historyTitle">Son işlemler</span></h2>
+      <div class="history-tools">
+        <select id="filter" aria-label="İşlemleri filtrele">
+          <option value="">Tüm kararlar</option><option value="ALLOW">İzin verildi</option>
+          <option value="MONITOR">İzleniyor</option><option value="BLOCK">Engellendi</option>
+          <option value="APPROVAL">Onay bekliyor</option><option value="APPROVED">Onaylandı</option>
+          <option value="REJECTED">Reddedildi</option><option value="FAILED">Hata</option>
+        </select>
+        <button class="icon-button" id="refresh" aria-label="İşlemleri yenile" title="İşlemleri yenile" data-icon="refresh"></button>
+      </div>
+    </div>
+    <div class="scroll" id="log"></div>
+  </section>
+  <footer>AgentGate · Yerel demo <span>Veri kaynağı · Örnek kayıtlar</span></footer>
+</main>
+<dialog id="dialog">
+  <div class="between"><h2 id="dialogTitle"></h2><button class="icon-button" id="close" aria-label="Kapat" data-icon="close"></button></div>
+  <div id="detail"></div>
+</dialog>
+</body>
+</html>
