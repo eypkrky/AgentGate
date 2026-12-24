@@ -44,6 +44,6 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install -r requirements.txt
-      - run: python -B -m pytest -q -p no:cacheprovider tests/test_workspace.py tests/test_actions.py tests/test_insights.py tests/test_shop.py tests/test_identity_flow.py tests/test_payments.py
+      - run: python -B -m pytest -q -p no:cacheprovider tests/test_workspace.py tests/test_actions.py tests/test_file_actions.py tests/test_insights.py tests/test_shop.py tests/test_identity_flow.py tests/test_payments.py
         env:
           AGENTGATE_TEST_POSTGRES: postgresql+psycopg://postgres:local_ci_only@127.0.0.1:5432/postgres

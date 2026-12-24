@@ -14,11 +14,15 @@ class Proposal:
     text: str = field(repr=False)
     id: str = field(default_factory=lambda: secrets.token_hex(16), init=False)
 
+    @property
+    def payload(self):
+        return self.text.encode("utf-8")
+
     def preview(self):
         return {
             "id": self.id,
             "text": self.text,
-            "bytes": len(self.text.encode("utf-8")),
+            "bytes": len(self.payload),
         }
 
 

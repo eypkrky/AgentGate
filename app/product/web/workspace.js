@@ -30,6 +30,8 @@ const pill = (code,label) => '<span class="pill '+esc(code)+'">'+esc(label||stat
 const button = (action,label,id="",cls="ghost") => '<button type="button" class="'+cls+'" data-act="'+action+'" data-id="'+esc(id)+'">'+esc(label)+'</button>'
 Object.assign(messages,{
  FILE_CREATE:"Yeni dosya için içerik onayı gerekiyor.",FILE_EXISTS:"Bu ad kullanılıyor. Mevcut dosya korunuyor.",
+ FILE_UPDATE:"Dosya içeriğini değiştirmek için onay gerekiyor.",FILE_CHANGED:"Dosya değişti veya taşındı. Son sürümü kontrol edip yeniden isteyin.",
+ FILE_UNCHANGED:"Önerilen içerik mevcut metinle aynı.",
  WRITE_INPUT:"Yalnızca geçerli, boş olmayan metin gönderebilirsiniz.",WRITE_FAILED:"Yazma tamamlanamadı. Dosya alanını kontrol edin.",
  WRITE_UNKNOWN:"Yazma sonucu belirsiz. Tekrar denemeden önce hedefi kontrol edin.",PROPOSAL_LOST:"Taslak geçersiz. Yeni bir istek oluşturun."
 })

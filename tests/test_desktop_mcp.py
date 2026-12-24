@@ -65,16 +65,20 @@ def test_missing_response_keeps_original_request_key(desktop):
     assert "text" not in gateway.call("check_action", {})
 
 
-def test_mcp_proposes_only_text(desktop):
+@pytest.mark.parametrize("tool", ["files.create", "files.update"])
+def test_mcp_proposes_only_text(desktop, tool):
     from test_file_actions import approve
 
-    from app.product.desktop import text_creator
+    from app.product.desktop import text_creator, text_updater
     from app.product.tools import Registry
 
     e = desktop
-    e.app.state.registry = Registry([text_creator(e.folder)])
+    target = e.folder / "first.md"
+    if tool == "files.update":
+        target.write_bytes(b"Original")
+    e.app.state.registry = Registry([text_creator(e.folder), text_updater(e.folder)])
     _, e.lead = e.create("lead", "reviewer")
-    gateway = adapter(e, grant(e, "files.create", "first.md"), "files.create")
+    gateway = adapter(e, grant(e, tool, "first.md"), tool)
     assert (
         gateway.call("request_action", {"path": "other.md", "text": "A"})["stage"]
         == "INVALID_REQUEST"
@@ -83,7 +87,11 @@ def test_mcp_proposes_only_text(desktop):
     pending = gateway.call("request_action", {"text": "A"})
     assert pending["stage"] == "WAITING"
     assert gateway.call("request_action", {"text": "B"}) == pending
-    assert not (e.folder / "first.md").exists()
+    if tool == "files.update":
+        assert target.read_bytes() == b"Original"
+    else:
+        assert not target.exists()
+    assert "Original" not in str(gateway.call("check_action", {}))
     assert approve(e, pending["request"]).status_code == 200
     assert gateway.call("execute_approved", {"text": "B"})["stage"] == "INVALID_REQUEST"
     assert gateway.call("execute_approved", {})["stage"] == "SUCCESS"

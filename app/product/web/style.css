@@ -118,3 +118,9 @@ nav{margin:22px 0}nav button{padding:9px 12px}
 #writeForm textarea{width:100%;min-height:155px;resize:vertical;font:14px/1.55 Consolas,monospace}
 .proposal h3{margin-bottom:4px}
 .proposal pre{max-height:27vh;white-space:break-spaces;border:1px solid var(--line);font:14px/1.5 Consolas,monospace}
+dialog:has(.proposalCompare){max-width:min(850px,95vw)}
+.proposalCompare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.proposalCompare pre{min-height:110px}
+.proposal mark{color:var(--accent);background:var(--shade)}
+.proposalCompare .proposal:first-child mark{color:var(--bad);background:var(--badbg)}
+@media(max-width:680px){.proposalCompare{grid-template-columns:minmax(0,1fr);gap:0}.proposalCompare pre{min-height:60px}}

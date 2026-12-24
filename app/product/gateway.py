@@ -208,7 +208,9 @@ def execute_write(db, request, response, job_id):
         result = action.execute(proposal)
     except SourceError as error:
         finalize(db, job, "FAILED", str(error))
-        response.status_code = 409 if str(error) == "FILE_EXISTS" else 503
+        response.status_code = (
+            409 if str(error) in ("FILE_EXISTS", "FILE_CHANGED") else 503
+        )
         return summary(job)
     except Exception:
         finalize(db, job, "UNKNOWN", "WRITE_UNKNOWN")
@@ -312,7 +314,7 @@ def submit(
                 explanation="Dosya isteği doğrulanamadı.",
             )
         else:
-            risk.update(write=True, bytes=len(proposal.text.encode("utf-8")))
+            risk.update(write=True, bytes=len(proposal.payload))
     risk["tool"] = data.tool
     if allowed and data.tool != ORDER_STATUS:
         risk["resource"] = action.resource
@@ -537,6 +539,19 @@ def review(
                 raise HTTPException(409, "Taslak veya yetki artık geçerli değil.")
             if data.proposal_id != proposal.id:
                 raise HTTPException(409, "Onaydan önce yazılacak içeriği inceleyin.")
+            action = resolve(request, config, tool_name(job), grant)
+            if not action or action.target != job.target or not action.tool.prepare:
+                finalize(db, job, "CANCELLED", "ACCESS_CHANGED")
+                raise HTTPException(409, "İşlem kapsamı değişti.")
+            if action.tool.verify:
+                try:
+                    action.tool.verify(action.resource, proposal)
+                except SourceError as error:
+                    request.app.state.proposals.discard(job.id)
+                    finalize(db, job, "CANCELLED", str(error))
+                    raise HTTPException(
+                        409, "Dosya değişti. Yeni bir istek oluşturun."
+                    ) from None
         else:
             request.app.state.proposals.discard(job.id)
     job.review = "APPROVED" if data.approve else "REJECTED"

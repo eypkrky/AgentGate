@@ -28,6 +28,7 @@ class Tool:
     hint: str = ""
     options: tuple[str, ...] = ()
     prepare: Callable[[str, dict], Proposal] | None = None
+    verify: Callable[[str, Proposal], None] | None = None
 
 
 @dataclass(frozen=True)

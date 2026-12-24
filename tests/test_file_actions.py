@@ -168,3 +168,181 @@ def test_creation_error_and_link_do_not_change_any_file(creator):
     assert execute(e, job).status_code == 409
     assert e.file.read_text(encoding="utf8") == "Çalışma notu"
     assert e.path.samefile(e.file)
+
+
+@pytest.fixture
+def updater(creator):
+    from app.product.desktop import text_updater
+
+    e = creator
+    e.app.state.registry = Registry(
+        [*e.app.state.registry.tools.values(), text_updater(e.folder)]
+    )
+    e.update = grant(e, "files.update", e.file.name)
+    return e
+
+
+def change(e, text=TEXT, **kwargs):
+    return call(e, "files.update", e.update, arguments={"text": text}, **kwargs)
+
+
+def test_update_review_binds_old_and_new_text(updater):
+    e = updater
+    old = b"\xef\xbb\xbfPrivate previous line\r\n"
+    e.file.write_bytes(old)
+    pending = change(e)
+    assert pending.status_code == 202, pending.text
+    job = pending.json()["id"]
+    path = "/v1/requests/" + job
+    _, second = e.create("second", "reviewer")
+    lead = e.lead.get("/v1/state").json()["user"]["id"]
+    assert (
+        e.admin.post(
+            "/v1/reviews/" + job + "/assign", json={"reviewer": lead}
+        ).status_code
+        == 200
+    )
+    for user in (e.staff, e.admin, second):
+        assert "proposal" not in user.get(path).json()
+        assert "Private previous" not in user.get(path).text
+    preview = e.lead.get(path).json()["proposal"]
+    assert preview["before"] == "Private previous line\r\n" and preview["text"] == TEXT
+    assert preview["previous_bytes"] == len(old)
+    assert approve(e, job).status_code == 200
+    assert e.file.read_bytes() == old
+    assert execute(e, job, body={"text": "different"}).status_code == 422
+    assert e.file.read_bytes() == old
+    result = execute(e, job)
+    assert result.status_code == 200 and result.json()["stage"] == "SUCCESS", (
+        result.text
+    )
+    assert e.file.read_bytes() == b"\xef\xbb\xbf" + TEXT.encode()
+    assert len(e.file.read_bytes()) == preview["bytes"]
+    assert execute(e, job).status_code == 409
+    for user in (e.staff, e.lead, e.admin):
+        detail = user.get(path).text
+        assert "Private previous" not in detail and "paylaşma" not in detail
+
+
+def test_update_checks_file_between_request_review_and_execution(updater):
+    e = updater
+    job = change(e).json()["id"]
+    e.file.write_bytes(b"edited before approval")
+    assert approve(e, job).status_code == 409
+    assert execute(e, job).status_code == 409
+    assert e.file.read_bytes() == b"edited before approval"
+    job = change(e).json()["id"]
+    assert approve(e, job).status_code == 200
+    saved = e.file.stat()
+    e.file.write_bytes(b"edited after approval!")
+    os.utime(e.file, ns=(saved.st_atime_ns, saved.st_mtime_ns))
+    failed = execute(e, job)
+    assert failed.status_code == 409 and failed.json()["code"] == "FILE_CHANGED"
+    assert e.file.read_bytes() == b"edited after approval!"
+    job = change(e).json()["id"]
+    assert approve(e, job).status_code == 200
+    twin = e.folder / "copy.txt"
+    twin.write_bytes(e.file.read_bytes())
+    twin.replace(e.file)
+    assert execute(e, job).status_code == 409
+    assert e.file.read_bytes() == b"edited after approval!"
+
+
+def test_approved_updates_cannot_overwrite_each_other(updater):
+    from concurrent.futures import ThreadPoolExecutor
+
+    e = updater
+    jobs = [change(e, value).json()["id"] for value in ("blue", "green")]
+    assert (
+        approve(
+            e,
+            jobs[0],
+            token=e.lead.get("/v1/requests/" + jobs[1]).json()["proposal"]["id"],
+        ).status_code
+        == 409
+    )
+    for job in jobs:
+        assert approve(e, job).status_code == 200
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        responses = list(executor.map(lambda job: execute(e, job), jobs))
+    assert sorted(r.status_code for r in responses) == [200, 409]
+    winner = next(i for i, r in enumerate(responses) if r.status_code == 200)
+    assert e.file.read_bytes() == (b"blue", b"green")[winner]
+    assert responses[1 - winner].json()["code"] == "FILE_CHANGED"
+    assert not list(e.folder.glob(".agentgate-*"))
+
+
+def test_file_grants_are_not_interchangeable_and_no_implicit_create(updater):
+    e = updater
+    assert call(e, "files.update", e.g, arguments={"text": "A"}).status_code == 403
+    assert call(e, "files.update", grant(e), arguments={"text": "A"}).status_code == 403
+    assert call(e, "files.create", e.update, arguments={"text": "A"}).status_code == 403
+    assert call(e, "files.read", e.update).status_code == 403
+    assert change(e, "Çalışma notu").json()["code"] == "FILE_UNCHANGED"
+    assert change(e, "").status_code == 403
+    for content in (b"\x00", b"\xff", b"x" * 65537):
+        e.file.write_bytes(content)
+        assert change(e).json()["code"] == "FILE_INVALID"
+        assert e.file.read_bytes() == content
+    e.file.unlink()
+    assert change(e).json()["code"] == "FILE_UNAVAILABLE"
+    assert not e.file.exists()
+
+
+def test_link_or_removed_file_after_approval_stays_untouched(updater):
+    e = updater
+    job = change(e).json()["id"]
+    assert approve(e, job).status_code == 200
+    e.file.unlink()
+    assert execute(e, job).status_code == 409
+    assert not e.file.exists()
+    e.file.write_bytes(b"a")
+    job = change(e).json()["id"]
+    assert approve(e, job).status_code == 200
+    outside = e.folder.parent / "outside.txt"
+    outside.write_bytes(b"outside")
+    e.file.unlink()
+    os.link(outside, e.file)
+    assert execute(e, job).status_code == 409
+    assert change(e).json()["code"] == "FILE_DENIED"
+    assert e.file.samefile(outside) and outside.read_bytes() == b"outside"
+
+
+def test_update_publish_failure_and_last_moment_changes(updater):
+    e = updater
+    original = e.file.read_bytes()
+    job = change(e).json()["id"]
+    assert approve(e, job).status_code == 200
+    with patch("app.product.desktop.os.replace", side_effect=OSError("internal path")):
+        failed = execute(e, job)
+    assert failed.status_code == 503 and failed.json()["code"] == "WRITE_FAILED"
+    assert "internal path" not in failed.text and e.file.read_bytes() == original
+    assert not list(e.folder.glob(".agentgate-*"))
+    job = change(e).json()["id"]
+    assert approve(e, job).status_code == 200
+    with patch(
+        "app.product.desktop.os.fsync",
+        side_effect=lambda fd: e.file.write_bytes(b"manual save"),
+    ):
+        assert execute(e, job).status_code == 409
+    assert e.file.read_bytes() == b"manual save"
+    assert not list(e.folder.glob(".agentgate-*"))
+
+
+def test_update_rejection_timeout_and_stop(updater):
+    e = updater
+    before = e.file.read_bytes()
+    pending = change(e).json()["id"]
+    assert review_as(e.lead, pending, False).status_code == 200
+    assert execute(e, pending).status_code == 409
+    pending = change(e).json()["id"]
+    assert approve(e, pending).status_code == 200
+    with e.sessions() as db:
+        db.get(Job, pending).created = now() - 301
+        db.commit()
+    assert execute(e, pending).status_code == 409
+    pending = change(e).json()["id"]
+    assert approve(e, pending).status_code == 200
+    assert e.admin.post("/v1/pause?paused=true").status_code == 200
+    assert execute(e, pending).status_code == 409
+    assert e.file.read_bytes() == before

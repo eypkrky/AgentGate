@@ -48,6 +48,7 @@ async function toolAction(action,id){
     field("İzin verilen kaynak",target)+
     (tool.name.startsWith("files.")?"<small>Tek bir dosya adı girin. İngilizce harf, rakam, alt çizgi ve tire kullanın. Uzantı .txt veya .md, boyut en fazla 64 KiB.</small>":"")+
     (tool.name==="files.create"?"<p>Yeni bir ad seçin. Bu yetki mevcut dosyanın üzerine yazamaz.</p>":"")+
+    (tool.name==="files.update"?"<p>Yalnızca mevcut dosyanın tamamını değiştirir. Onay sorumlusu eski ve yeni metni görebilir. Ajan için okuma yetkisi ayrıdır.</p>":"")+
     (tool.name==="process.run"?"<small>python.version Python sürümünü, python.platform işletim sistemi türünü gösterir. Ek parametre kabul edilmez.</small>":"")+
     field("Süre (saat)",entry("hours","","number",'value="1" min="1" max="168"'))+review,"Yetkiyi kaydet"))
  }
@@ -81,6 +82,7 @@ async function toolAction(action,id){
 function writeForm(g){
  const title=state.tools.find(t=>t.name===g.tool).title
  dialog(title,'<p>Hedef <strong>'+esc(g.resource)+'</strong></p>'+
+  (g.tool==="files.update"?"<p>Metnin tamamını girin. Yeni içerik mevcut metnin yerini alır. Dosya sonradan değişirse yeni bir istek gerekir.</p>":"")+
   '<p>İçeriğin tamamı ikinci bir kişi tarafından incelenir. Onaydan sonra işlemi ayrıca çalıştırın.</p>'+
   form("writeForm",'<input type="hidden" name="assignment" value="'+esc(g.id)+'">'+
    field("Dosyaya yazılacak metin",'<textarea name="text" rows="9" maxlength="65536" spellcheck="false" autocomplete="off" required></textarea>')+
@@ -106,8 +108,25 @@ async function submitWrite(formEl,data){
 }
 
 function proposalView(p){
- return '<div class="proposal"><h3>Yazılacak içerik</h3><small>'+p.bytes.toLocaleString("tr-TR")+
-  ' bayt · UTF-8</small><pre class="toolResult" tabindex="0">'+esc(p.text)+'</pre></div>'
+ const lines=text=>text.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g)||[]
+ const old=lines(p.before??""),next=lines(p.text)
+ let head=0,tail=0
+ const size=Math.min(old.length,next.length)
+ while(head<size&&old[head]===next[head])head++
+ while(tail<size-head&&old[old.length-tail-1]===next[next.length-tail-1])tail++
+ const pane=(title,bytes,parts)=>{
+  const end=parts.length-tail
+  const body=esc(parts.slice(0,head).join(""))+
+   (end>head?"<mark>"+esc(parts.slice(head,end).join(""))+"</mark>":"")+esc(parts.slice(end).join(""))
+  const endings=new Set(parts.map(line=>line.match(/(\r\n|\n|\r)$/)?.[0]).filter(Boolean))
+  const format=endings.size>1?"Karma":endings.has("\r\n")?"CRLF":endings.has("\n")?"LF":endings.has("\r")?"CR":"Tek satır"
+  return '<div class="proposal"><h3>'+title+'</h3><small>'+bytes.toLocaleString("tr-TR")+
+   ' bayt · UTF-8 · '+format+'</small><pre class="toolResult" tabindex="0">'+body+'</pre></div>'
+ }
+ const proposed=pane("Yazılacak metin",p.bytes,next)
+ if(p.before===undefined)return proposed
+ return '<div class="proposalCompare">'+pane("Mevcut metin",p.previous_bytes,old)+proposed+'</div>'+
+  '<small>İlk fark '+(head+1)+'. satırda. Vurgulanan bölüm ilk farktan son farka kadar uzanır.</small>'
 }
 
 async function saveGrant(data){
