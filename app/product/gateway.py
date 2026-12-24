@@ -15,6 +15,7 @@ from .behavior import baseline, control, measure
 from .planner import models
 from .source import SourceError
 from .store import Assignment, Event, Job, Policy, User, Worker, audit, lock, now
+from .tools import NAME, ORDER_STATUS
 
 router = APIRouter(prefix="/v1")
 APPROVAL_TTL = 300
@@ -23,7 +24,8 @@ APPROVAL_TTL = 300
 class Query(Body):
     assignment: str = Field(pattern="^[a-f0-9]{32}$")
     agent: str = Field(pattern="^[a-f0-9]{32}$")
-    tool: Literal["orders.get_status"] = "orders.get_status"
+    tool: str = Field(default=ORDER_STATUS, pattern=NAME)
+    arguments: dict = Field(default_factory=dict)
     profile: str = Field(default="default", pattern="^[a-z][a-z0-9_-]{0,31}$")
     task: str | None = Field(default=None, min_length=3, max_length=250)
 
@@ -38,9 +40,20 @@ class Label(Body):
     label: Literal["EXPECTED", "REVIEW", "CONFIRMED", "TECHNICAL", "UNSURE"]
 
 
+def tool_name(job):
+    return (job.risk or {}).get("tool", ORDER_STATUS)
+
+
+def resolve(request, config, name, assignment):
+    if not assignment or name != ORDER_STATUS:
+        return None
+    return request.app.state.registry.bind(name, config.store, str(assignment.order_id))
+
+
 def summary(job):
     return {
         "id": job.id,
+        "tool": tool_name(job),
         "assignment": job.assignment,
         "agent": job.agent,
         "user": job.user,
@@ -133,11 +146,15 @@ def recheck(db, request, job_id, expected):
         raise HTTPException(
             409, "Yetki, süre veya kural değişti. Yeni istek oluşturun."
         )
-    return job, assignment
+    action = resolve(request, config, tool_name(job), assignment)
+    if not action or action.target != job.target:
+        finalize(db, job, "CANCELLED", "ACCESS_CHANGED")
+        raise HTTPException(409, "İşlem kapsamı değişti.")
+    return job, action
 
 
 def deliver(db, request, response, job_id, expected):
-    job, assignment = recheck(db, request, job_id, expected)
+    job, action = recheck(db, request, job_id, expected)
     if expected == "READY":
         db.get(User, job.user, populate_existing=True, with_for_update=True)
         features = measure(
@@ -147,16 +164,15 @@ def deliver(db, request, response, job_id, expected):
             finalize(db, job, "CANCELLED", "QUOTA_CHANGED")
             raise HTTPException(409, "Güncel kota işleme izin vermiyor.")
     job.stage = "RUNNING"
-    order = assignment.order_id
     audit(db, job.user, "SOURCE_STARTED", job_id)
     db.commit()
-    return fetch_result(db, request, response, job_id, order)
+    return fetch_result(db, request, response, job_id, action)
 
 
-def fetch_result(db, request, response, job_id, order):
+def fetch_result(db, request, response, job_id, action):
     t = time.perf_counter()
     try:
-        status = request.app.state.source.fetch(order)
+        result = action.execute()
     except SourceError as error:
         return finish_error(
             db, job_id, str(error), response, elapsed=(time.perf_counter() - t) * 1000
@@ -164,20 +180,9 @@ def fetch_result(db, request, response, job_id, order):
     except Exception:
         return finish_error(db, job_id, "SOURCE_ERROR", response)
     elapsed = round((time.perf_counter() - t) * 1000, 2)
-    job, assignment = recheck(db, request, job_id, "RUNNING")
-    if assignment.order_id != order:
-        finalize(db, job, "CANCELLED", "ACCESS_CHANGED")
-        raise HTTPException(409, "Atama değişti.")
+    job, _ = recheck(db, request, job_id, "RUNNING")
     finalize(db, job, "SUCCESS", job.code, elapsed)
-    return {
-        **summary(job),
-        "result": {
-            "id": order,
-            "status": status,
-            "checked": job.finished,
-            "source": request.app.state.source.mode,
-        },
-    }
+    return {**summary(job), "result": result}
 
 
 @router.post("/requests")
@@ -208,10 +213,11 @@ def submit(
         or (actor.agent and actor.agent != data.agent)
     ):
         raise HTTPException(403, "Ajan kullanılamıyor.")
+    excluded = {"profile"} if data.profile == "default" else set()
+    if not data.arguments:
+        excluded.add("arguments")
     signature = hashlib.sha256(
-        data.model_dump_json(
-            exclude={"profile"} if data.profile == "default" else set()
-        ).encode()
+        data.model_dump_json(exclude=excluded).encode()
     ).hexdigest()
     if previous:
         if signature != previous.signature:
@@ -227,16 +233,20 @@ def submit(
         return {**summary(previous), "replayed": True}
 
     allowed = authorized(db, source, config, actor, agent, assignment, agent.generation)
-    # Duplicate assignments to a single order count only once. Never expose this reference.
-    target = (
-        hashlib.sha256(f"{config.store}/{assignment.order_id}".encode()).hexdigest()
-        if allowed
-        else ""
+    action = (
+        resolve(request, config, data.tool, assignment)
+        if allowed and not data.arguments
+        else None
     )
+    allowed = action is not None
+    target = action.target if allowed else ""
     t = now()
     features = measure(db, actor.user, agent.id, target, actor.session, t)
     floor = control(features, policy)
+    if action:
+        floor = action.floor(floor)
     risk = decide(allowed, floor, lambda: baseline(features))
+    risk["tool"] = data.tool
     risk["profile"] = data.profile if data.task else None
     risk["channel"] = "external" if actor.agent else ("model" if data.task else "form")
     risk["limits"] = {
@@ -286,7 +296,7 @@ def submit(
         f"decision;dur={(time.perf_counter() - started) * 1000:.2f}"
     )
     if direct:
-        return fetch_result(db, request, response, job.id, assignment.order_id)
+        return fetch_result(db, request, response, job.id, action)
     if decision == "BLOCK":
         response.status_code = 429 if job.code == "RATE_LIMIT" else 403
         return summary(job)
@@ -299,7 +309,7 @@ def submit(
             )
         except Exception:
             return finish_error(db, job.id, "MODEL_UNAVAILABLE", response)
-        if proposal != "orders.get_status":
+        if proposal != data.tool:
             return finish_error(
                 db,
                 job.id,

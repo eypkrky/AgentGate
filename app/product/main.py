@@ -15,6 +15,7 @@ from . import admin, auth, gateway, insights, operations, payments, planner, sho
 from .recovery import lifespan
 from .source import Orders
 from .store import Installation, connect
+from .tools import Registry, order_tool
 
 
 def create_app(sessions=None, source=None, plan=None, *, sandbox=None):
@@ -50,6 +51,7 @@ def create_app(sessions=None, source=None, plan=None, *, sandbox=None):
         redoc_url=None,
     )
     app.state.sessions, app.state.source = sessions, source
+    app.state.registry = Registry([order_tool(lambda: app.state.source)])
     app.state.sandbox = sandbox
     if sandbox and not isinstance(source, shop.PickupSource):
         raise ValueError("Ödeme testi yalnızca Kıyı mağazası içindir.")

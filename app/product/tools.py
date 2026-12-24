@@ -1,0 +1,89 @@
+"""Server-owned tool definitions. Resolving a request never runs its handler."""
+
+import hashlib
+import json
+import re
+from collections.abc import Callable
+from dataclasses import dataclass
+from types import MappingProxyType
+
+from app.services.decisions import ORDER, Control
+
+from .store import now
+
+ORDER_STATUS = "orders.get_status"
+NAME = r"^[a-z][a-z0-9_]{0,31}\.[a-z][a-z0-9_]{0,47}$"
+
+
+@dataclass(frozen=True)
+class Tool:
+    name: str
+    title: str
+    minimum: Control
+    valid: Callable[[str], bool]
+    run: Callable[[str], dict]
+    # A changed destination or operation must invalidate outstanding grants.
+    scope: str
+
+
+@dataclass(frozen=True)
+class Action:
+    tool: Tool
+    resource: str
+    target: str
+
+    def floor(self, volume: Control) -> Control:
+        return max((volume, self.tool.minimum), key=lambda c: ORDER.index(c.action))
+
+    def execute(self):
+        return self.tool.run(self.resource)
+
+
+class Registry:
+    def __init__(self, definitions):
+        tools = {}
+        for tool in definitions:
+            if (
+                not re.fullmatch(NAME, tool.name)
+                or tool.name in tools
+                or tool.minimum.action not in ORDER
+                or not tool.scope
+            ):
+                raise ValueError("Geçersiz veya yinelenen araç tanımı.")
+            tools[tool.name] = tool
+        self.tools = MappingProxyType(tools)
+
+    def bind(self, name, store, resource):
+        tool = self.tools.get(name)
+        if not tool or not tool.valid(resource):
+            return None
+        if name == ORDER_STATUS:
+            # Retain the original target identity for historical rolling quotas.
+            key = f"{store}/{resource}"
+        else:
+            key = json.dumps(
+                [store, name, tool.scope, tool.minimum.action, resource],
+                separators=(",", ":"),
+            )
+        return Action(tool, resource, hashlib.sha256(key.encode()).hexdigest())
+
+
+def order_tool(get_source):
+    def read(resource):
+        source = get_source()
+        oid = int(resource)
+        return {
+            "id": oid,
+            "status": source.fetch(oid),
+            "checked": now(),
+            "source": source.mode,
+        }
+
+    return Tool(
+        ORDER_STATUS,
+        "Sipariş durumu",
+        Control("ALLOW", "PERMITTED", "Sipariş ataması doğrulandı."),
+        lambda value: bool(re.fullmatch(r"[1-9][0-9]{0,9}", value)),
+        read,
+        "orders-v1",
+    )
