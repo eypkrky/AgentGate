@@ -60,7 +60,9 @@ async function toolAction(action,id){
  if(action==="grantInfo"){
   const external=state.agents.some(a=>a.id===g.agent&&a.active&&a.external)
   const delegation=state.user.role!=="support"?"":external?
-   '<p>Harici ajana yalnız bu işlem ve kaynak için erişim verin.</p>'+button("grantDelegate","Geçici erişim ver",id,""):
+   '<p>Harici ajana yalnız bu işlem ve kaynak için veya tüm etkin yetkileri için güvenlik duvarı erişimi verin.</p>'+
+   button("grantDelegate","Geçici erişim ver",id,"")+
+   button("grantDelegateAll","Tüm yetkiler (MCP Firewall)",id,"ghost"):
    '<p>Harici bağlantı için yöneticinizin ajan anahtarı oluşturması gerekir.</p>'
   return dialog("Araç yetkisi",'<strong>'+esc(g.tool)+'</strong> · '+esc(g.resource)+
    '<p>Ajan kimliği <code class="toolRef">'+esc(g.agent)+'</code></p><p>Atama kimliği <code class="toolRef">'+esc(g.id)+'</code></p><small>Bitiş · '+fmt(g.expiry)+'</small>'+delegation)
@@ -69,6 +71,10 @@ async function toolAction(action,id){
   const result=await api("agents/"+g.agent+"/delegate",{assignment:g.id})
   return secretView("Geçici erişim",result.token,g.tool+" · "+g.resource+" · "+result.expires_in+" saniye geçerli. Çıkış yapınca sona erer.")
  }
+ if(action==="grantDelegateAll"){
+  const result=await api("agents/"+g.agent+"/delegate",{all_grants:true})
+  return secretView("Güvenlik duvarı MCP erişimi",result.token,"Tüm etkin araç yetkileri · "+result.expires_in+" saniye geçerli. Çıkış yapınca sona erer.")
+ }
  if(action==="grantRemove"){
   if(!confirm("Bu yetki geri alınacak ve açık istekleri iptal edilecek. Devam edilsin mi?"))return
   await api("grants/"+id+"/revoke",{})
@@ -76,12 +82,39 @@ async function toolAction(action,id){
   return toast("Yetki geri alındı.")
  }
  if(action==="grantRun"){
+  const toolDef=state.tools.find(t=>t.name===g.tool)
   if(g.tool==="files.delete"){
    if(!confirm(g.resource+" dosyasını karantinaya taşımak için onay istensin mi?"))return
-  }else if(state.tools.find(t=>t.name===g.tool)?.write)return writeForm(g)
+  }else if(toolDef?.json_args)return argForm(g)
+  else if(toolDef?.write)return writeForm(g)
   const job=await api("requests",{agent:g.agent,assignment:g.id,tool:g.tool},{"Idempotency-Key":crypto.randomUUID()})
   return showResult(job)
  }
+}
+
+function argForm(g){
+ const title=state.tools.find(t=>t.name===g.tool)?.title||g.tool
+ dialog(title,'<p>Hedef <strong>'+esc(g.resource)+'</strong></p>'+
+  '<p>İzin verilen parametreleri JSON nesnesi olarak girin.</p>'+
+  form("argForm",'<input type="hidden" name="assignment" value="'+esc(g.id)+'">'+
+   field("Parametreler (JSON)",'<textarea name="arguments" rows="6" maxlength="16384" spellcheck="false" autocomplete="off" required>{}</textarea>'),
+   "İsteği gönder"))
+ const formEl=$("argForm")
+ const input=formEl.elements.namedItem("arguments")
+ input.oninput=()=>{delete formEl.dataset.key;input.setCustomValidity("")}
+ input.focus()
+}
+
+async function submitArgs(formEl,data){
+ const g=state.grants.find(x=>x.id===data.assignment)
+ if(!g)throw Error("Yetki bulunamadı.")
+ let parsed
+ try{parsed=JSON.parse(data.arguments)}catch{throw Error("Geçerli bir JSON nesnesi girin.")}
+ if(!parsed||typeof parsed!=="object"||Array.isArray(parsed))throw Error("Parametreler bir JSON nesnesi olmalı.")
+ formEl.dataset.key||=crypto.randomUUID()
+ const job=await api("requests",{agent:g.agent,assignment:g.id,tool:g.tool,arguments:parsed},
+  {"Idempotency-Key":formEl.dataset.key})
+ return showResult(job)
 }
 
 function writeForm(g){
@@ -113,6 +146,8 @@ async function submitWrite(formEl,data){
 }
 
 function proposalView(p,nextTitle="Yazılacak metin",oldTitle="Mevcut metin"){
+ if(p.kind==="arguments")return '<div class="proposal"><h3>Onaylanacak araç parametreleri (JSON)</h3><small>'+
+  p.bytes.toLocaleString("tr-TR")+' bayt · UTF-8</small><pre class="toolResult" tabindex="0">'+esc(p.text)+'</pre></div>'
  if(p.kind==="quarantine")return '<div class="quarantineNotice"><strong>Dosya çalışma alanından kaldırılacak</strong>'+
   '<p>'+p.bytes.toLocaleString("tr-TR")+' bayt · Son değişiklik '+fmt(p.modified)+'</p>'+
   '<small>İçerik karantinada saklanır. Yalnızca yönetici geri yükleyebilir. Dosya değişirse yeni onay gerekir.</small></div>'

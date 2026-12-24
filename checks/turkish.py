@@ -4,8 +4,7 @@ import time
 from pathlib import Path
 
 from app.product.model_runtime import start_local, stop_local
-from app.product.planner import plan
-from app.services.local_agent import model_name
+from app.product.planner import model_name, plan
 
 
 def main():

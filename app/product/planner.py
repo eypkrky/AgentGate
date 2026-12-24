@@ -10,7 +10,15 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import BaseModel, ConfigDict
 
-from app.services.local_agent import MODEL_URL
+MODEL_URL = os.getenv("AGENTGATE_MODEL_URL", "http://127.0.0.1:8080/v1").rstrip("/")
+
+
+def model_name(url: str | None = None) -> str:
+    target = (url or MODEL_URL).rstrip("/") + "/"
+    with httpx.Client(
+        base_url=target, timeout=3, trust_env=False, follow_redirects=False
+    ) as client:
+        return client.get("models").raise_for_status().json()["data"][0]["id"]
 
 
 class Proposal(BaseModel):

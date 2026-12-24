@@ -19,6 +19,7 @@ from .store import (
     Installation,
     Job,
     Login,
+    SessionTaint,
     User,
     audit,
     connect,
@@ -36,6 +37,10 @@ def maintain(db):
     db.query(DailyReport).filter(DailyReport.created < t - 90 * 86400).delete()
     expire(db, t)
     db.query(Login).filter(Login.expiry <= t).delete()
+    active_sessions = db.query(Login.session).filter(Login.expiry > t)
+    db.query(SessionTaint).filter(
+        ~SessionTaint.session.in_(active_sessions)
+    ).delete(synchronize_session=False)
     db.query(User).filter(User.expiry <= t).update({"invitation": None})
     db.query(Job).filter(Job.created < t - 30 * 86400).update(
         {"features": None, "target": "", "signature": ""}
@@ -58,7 +63,7 @@ def port_occupied():
             return True
 
 
-def main(sandbox=None):
+def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "operation", choices=["local", "init", "migrate", "maintain", "link-oidc"]
@@ -90,17 +95,11 @@ def main(sandbox=None):
                 response.status_code != 200
                 or not isinstance(config, dict)
                 or "oidc" not in config
-                or bool(config.get("sandbox")) != bool(sandbox)
-                or bool(config.get("shop")) != (os.getenv("AGENTGATE_STORE") == "kiyi")
             ):
                 raise SystemExit(
                     "8765 üzerinde başka bir kurulum açık. Önce onu kapatın."
                 )
-            url = address + (
-                "/shop/"
-                if os.getenv("AGENTGATE_SHOP_START") == "1" and config.get("shop")
-                else "/"
-            )
+            url = address + "/"
             print("Açık uygulama", url)
             if not os.getenv("AGENTGATE_NO_BROWSER"):
                 webbrowser.open(url)
@@ -145,6 +144,7 @@ def main(sandbox=None):
             if not user or user.external_id:
                 raise SystemExit("Hesap bulunamadı veya zaten bağlı.")
             user.external_id = external_id(issuer, subject)
+            user.password = None
             user.invitation = user.expiry = None
             db.query(Login).filter_by(user=user.id).delete()
             audit(db, "operator", "SSO_LINKED", user.id)
@@ -165,9 +165,17 @@ def main(sandbox=None):
             raise SystemExit("Yerel mod yalnızca 127.0.0.1 üzerinde çalışır.")
         tools = ()
         directory = None
-        if (
-            not sandbox
-            and os.getenv("AGENTGATE_DESKTOP") == "1"
+        workspace_env = os.getenv("AGENTGATE_WORKSPACE_DIR", "").strip()
+        if workspace_env:
+            from pathlib import Path
+
+            from .desktop import local_tools
+
+            directory = Path(workspace_env).resolve()
+            tools = local_tools(directory)
+            print("Ajanların dosya alanı", directory)
+        elif (
+            os.getenv("AGENTGATE_DESKTOP") == "1"
             and engine.dialect.name == "sqlite"
             and engine.url.database not in (None, ":memory:", "")
         ):
@@ -179,24 +187,13 @@ def main(sandbox=None):
             directory = db_path.with_name(db_path.name + ".files")
             tools = local_tools(directory)
             print("Ajanların dosya alanı", directory)
-        app = create_app(sessions, source, sandbox=sandbox, tools=tools)
+        app = create_app(sessions, source, tools=tools)
         if directory:
             app.state.folder_name = directory.name
         address = "http://127.0.0.1:8765"
-        if source.store == "kiyi":
-            print("Kıyı Kahve ·", address + "/shop/")
         print(address, "· Kaynak", app.state.source.mode, "· Durdurmak için Ctrl+C")
         if not os.getenv("AGENTGATE_NO_BROWSER"):
-            threading.Timer(
-                1.5,
-                webbrowser.open,
-                args=[
-                    address + "/shop/"
-                    if source.store == "kiyi"
-                    and os.getenv("AGENTGATE_SHOP_START") == "1"
-                    else address
-                ],
-            ).start()
+            threading.Timer(1.5, webbrowser.open, args=[address]).start()
         from .model_runtime import start_local, stop_local
 
         try:

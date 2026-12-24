@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from app.core.security import hash_api_key
+from .security import hash_api_key
 
 from .auth import issue_session, session
 from .store import User, lock
@@ -57,11 +57,7 @@ def configure(app, origin):
 
     @app.get("/v1/access")
     def access():
-        return {
-            "oidc": app.state.oidc,
-            **({"sandbox": True} if app.state.sandbox else {}),
-            **({"shop": True} if app.state.source.store == "kiyi" else {}),
-        }
+        return {"oidc": app.state.oidc}
 
     if not issuer:
         if app.state.secure:

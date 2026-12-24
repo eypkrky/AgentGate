@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id)
 const esc = raw => String(raw ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c])
 const fmt = t => new Date(t * 1000).toLocaleString("tr-TR",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})
 const roles = {admin:"Yönetici",support:"Destek",auditor:"Denetçi",reviewer:"Onay sorumlusu"}
-const status = {GRANT_CREATED:"Araç yetkisi verildi",GRANT_REVOKED:"Araç yetkisi geri alındı",SANDBOX_RESULT:"iyzico test sonucu",SHOP_RESUME:"Sipariş alımı açıldı",SHOP_PAUSE:"Sipariş alımı durdu",RISK_ALERT:"Risk uyarısı",SHOP_ORDER:"Sipariş güncellendi",SHOP_OPEN:"Mağaza açıldı",PRODUCT_SAVED:"Ürün kaydedildi",WAITING:"Onay bekliyor",READY:"Onaylandı",REJECTED:"Reddedildi",BLOCKED:"Engellendi",
+const status = {GRANT_CREATED:"Araç yetkisi verildi",GRANT_REVOKED:"Araç yetkisi geri alındı",RISK_ALERT:"Risk uyarısı",DLP_ALERT:"DLP uyarısı",INJECTION_ALERT:"Yönlendirme uyarısı",FIREWALL_BLOCK:"Güvenlik duvarı engeli",FIREWALL_RULE_SAVED:"Güvenlik duvarı kuralı kaydedildi",FIREWALL_RULE_DELETED:"Güvenlik duvarı kuralı silindi",FIREWALL_IMPORTED:"Güvenlik duvarı kuralları içe aktarıldı",TAINT_CLEARED:"Oturum işareti temizlendi",WAITING:"Onay bekliyor",READY:"Onaylandı",REJECTED:"Reddedildi",BLOCKED:"Engellendi",
   RUNNING:"Kaynak sorgulanıyor",PLANNING:"Değerlendiriliyor",SUCCESS:"Tamamlandı",CANCELLED:"İptal edildi",
   FAILED:"Hata",UNKNOWN:"Sonuç belirsiz",EXPIRED:"Süresi doldu",ALLOW:"İzin verildi",MONITOR:"İzleniyor",
   APPROVAL:"Onay gerekli",BLOCK:"Engellendi",DECIDED:"Karar kaydedildi",SOURCE_STARTED:"Kaynağa iletildi",
@@ -39,7 +39,20 @@ Object.assign(messages,{
  FILE_UPDATE:"Dosya içeriğini değiştirmek için onay gerekiyor.",FILE_CHANGED:"Dosya değişti veya taşındı. Son sürümü kontrol edip yeniden isteyin.",
  FILE_UNCHANGED:"Önerilen içerik mevcut metinle aynı.",
  WRITE_INPUT:"Yalnızca geçerli, boş olmayan metin gönderebilirsiniz.",WRITE_FAILED:"Yazma tamamlanamadı. Dosya alanını kontrol edin.",
- WRITE_UNKNOWN:"Yazma sonucu belirsiz. Tekrar denemeden önce hedefi kontrol edin.",PROPOSAL_LOST:"Taslak geçersiz. Yeni bir istek oluşturun."
+ WRITE_UNKNOWN:"Yazma sonucu belirsiz. Tekrar denemeden önce hedefi kontrol edin.",PROPOSAL_LOST:"Taslak geçersiz. Yeni bir istek oluşturun.",
+ DLP_BLOCKED:"İstek içeriğinde gizli anahtar veya hassas veri tespit edildi.",
+ DLP_OUTPUT_BLOCKED:"Çıktıda hassas veri tespit edildiği için yanıt engellendi.",
+ DLP_REDACTED:"Çıktıdaki hassas veriler maskelendi.",
+ DLP_MONITORED:"Çıktıda hassas veri tespit edildi ve kaydedildi.",
+ DLP_REVIEW:"İstek içeriğinde hassas veri var; ikinci kişi onayı gerekiyor.",
+ INJECTION_DETECTED:"İçerikte şüpheli prompt injection kalıpları tespit edildi.",
+ TAINT_REVIEW:"Oturum güvenilmeyen içerik okudu; ikinci kişi onayı gerekiyor.",
+ TAINT_INJECTION_BLOCK:"Şüpheli yönlendirme tespit edilen oturumda riskli işlem engellendi.",
+ FIREWALL_SENSITIVE_PATH:"Hassas dosya veya anahtar yolu güvenlik duvarı tarafından engellendi.",
+ FIREWALL_RULE:"Güvenlik duvarı kuralı işlemi sınırlandırdı.",
+ SSRF_BLOCKED:"İstek parametrelerinde güvensiz veya iç ağ adresi tespit edildi.",
+ PROXY_INPUT:"Proxy araç parametreleri izinli şemaya uymuyor.",
+ PROXY_POLICY:"Proxy aracı güvenlik duvarı denetiminde."
 })
 const option = (id,label) => '<option value="'+esc(id)+'">'+esc(label)+'</option>'
 const empty = text => '<p class="empty">'+esc(text)+'</p>'
@@ -49,7 +62,6 @@ const select = (name,values) => '<select name="'+name+'" required>'+values+'</se
 const block = (title,html,sub="") => '<section><h2>'+title+'</h2>'+(sub?'<p>'+sub+'</p>':"")+html+'</section>'
 const form = (id,html,label) => '<form id="'+id+'">'+html+'<button>'+label+'</button></form>'
 const table = (headers,rows) => rows.length ? '<div class="scroll" tabindex="0" role="region" aria-label="Tablo · '+esc(headers[0])+'"><table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join("")+'</tr></thead><tbody>'+rows.map(cells=>'<tr>'+cells.map(c=>'<td>'+c+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>' : empty("Henüz kayıt yok.")
-let hasShop=false
 let state, view="", offset=0, working=false, timer, inviteMode=false, oidc=false
 try { document.documentElement.dataset.theme = localStorage.getItem("ag-theme") || "dark" } catch {}
 const theme = () => button("theme",document.documentElement.dataset.theme==="dark"?"Açık tema":"Koyu tema")
@@ -92,7 +104,7 @@ function reset(){
   login()
 }
 function login(){
-  $("shell").innerHTML='<main class="login"><div class="top">'+brand+theme()+'</div><div class="welcome"><div class="pitch"><span class="eyebrow">AJAN ERİŞİM MERKEZİ</span><h1>Her işlem için<br>doğru yetki.</h1><p>Ajanlara süreli araç yetkileri verin, bekleyen istekleri inceleyin ve kararları tek yerden takip edin.</p>'+(hasShop?linkShop:"")+'</div>'+
+  $("shell").innerHTML='<main class="login"><div class="top">'+brand+theme()+'</div><div class="welcome"><div class="pitch"><span class="eyebrow">AI GÜVENLİK DUVARI</span><h1>Her işlem için<br>doğru yetki.</h1><p>Ajan isteklerini kurallar, DLP, yönlendirme tespiti ve onay kapısıyla tek yerden denetleyin.</p></div>'+
     (oidc?block("Kurumsal oturum",'<a href="/v1/oidc/start" class="sso">Kurum hesabıyla giriş yap →</a>'):
     block(inviteMode?"Davetini etkinleştir":"Hesabına giriş yap", form("login",
     field("Kullanıcı adı",entry("name","kullanici","text",'autocomplete="username" maxlength="48"'))+
@@ -115,7 +127,6 @@ function home(){
   const admin=state.user.role==="admin"
   let content = overview()
   if(state.tools?.length||state.grants?.length)content+=toolOverview()
-  if(admin&&hasShop) content+=block("Kıyı Kahve",'<div class="row">'+linkShop+button("go","Siparişleri ve stoğu yönet","merchant","")+'</div>',"Sipariş oluşturun, destek çalışanı atayın ve durum değişikliklerini izleyin.")
   if(admin&&state.source!=="Kapalı"){
     const n=state.users.some(u=>u.role==="support" && u.active)
     const steps=[[n,"Destek çalışanı davet et","team"],[state.agents.length,"Kişiye bir ajan bağla","agents"],
@@ -183,7 +194,6 @@ function audit(){
     fmt(e.created),esc(status[e.kind]||e.kind),person(e.actor),'<code>'+esc(e.ref.slice(0,10))+'</code>'])),"En yeni 40 olay")
 }
 function source(){
-  if(hasShop)return block("Kıyı Kahve",linkShop,"Mağaza, sipariş ve stok verileri bu kuruluma bağlıdır. Durum sorgusu yalnız atanmış kayıt için çalışır.")+block("Acil kontrol",button("pause",state.paused?"Erişimi yeniden aç":"Tüm işlemleri durdur","",state.paused?"":"danger"),"Bu ayar ajanların tüm araç isteklerini durdurur. Sipariş alımını ayrıca Mağaza bölümünden yönetebilirsiniz.")
   return block("Veri kaynağı",'<p>Kurulum · '+esc(state.store)+'</p><p>Seçili bağlantı · '+esc(state.source)+'</p>'+
     '<p>Yerel dosya için proje altındaki <code>.local/orders.csv</code> dosyasını hazırlayın ve AgentGate’i yeniden başlatın. İlk satır <code>id,status</code> olmalı. Yalnızca iki sütun kullanın.</p>'+
     '<p>WooCommerce için güvenli sunucu ayarlarını kurulum kılavuzundan uygulayın. Anahtarları bu alana yazmayın.</p>'+
@@ -203,15 +213,14 @@ function health(){
     "Son başarılı sorgu tüm geçmişte aranır. Diğer ölçümler son 24 saati kapsar. Kaynak süresi son 1.000 ölçümden hesaplanır.")+
     block("Hata nedenleri",table(["Neden","Adet"],Object.entries(o.errors).map(([code,n])=>[esc(messages[code]||code),n])))
 }
-const pages = {tools:["Araç yetkileri",toolPanel],merchant:["Mağaza",merchant],metrics:["Analiz",()=>'<div id="liveActivity">'+metrics()+'</div>'],alerts:["Bildirimler",()=>'<div id="liveFeed">'+alertsPage()+'</div>'],reports:["Raporlar",reportsPage],health:["Sistem sağlığı",health],home:["Genel bakış",home],inbox:["Onay kutusu",()=>block("Açık talepler",jobs(state.pending))],
+const pages = {firewall:["Güvenlik duvarı",firewallPanel],tools:["Araç yetkileri",toolPanel],metrics:["Analiz",()=>'<div id="liveActivity">'+metrics()+'</div>'],alerts:["Bildirimler",()=>'<div id="liveFeed">'+alertsPage()+'</div>'],reports:["Raporlar",reportsPage],health:["Sistem sağlığı",health],home:["Genel bakış",home],inbox:["Onay kutusu",()=>block("Açık talepler",jobs(state.pending))],
   versions:["Sürüm geçmişi",versionPanel],quarantine:["Karantina",quarantinePanel],history:["İşlemler",history],team:["Kullanıcılar",team],agents:["Ajanlar",agents],assign:["Atamalar",assignments],
   policies:["Politikalar",policies],source:["Bağlantı",source],audit:["Denetim",audit]}
-const routes={admin:["home","history","team","agents","assign","policies","source","health","audit"],
-  support:["home","history","agents"],reviewer:["home","inbox","history","audit"],auditor:["home","history","audit"]}
+const routes={admin:["home","firewall","history","team","agents","assign","policies","source","health","audit"],
+  support:["home","history","agents"],reviewer:["home","inbox","firewall","history","audit"],auditor:["home","firewall","history","audit"]}
 function render(){
   const role=state.user.role
   const links=[...routes[role]]
-  if(hasShop&&role==="admin")links.splice(1,0,"merchant")
   if(state.tools?.length||state.grants?.length)links.splice(1,0,"tools")
   if(state.source==="Kapalı"&&links.includes("assign"))links.splice(links.indexOf("assign"),1)
   if(role!=="support")links.splice(2,0,"metrics","alerts","reports")
@@ -233,7 +242,10 @@ function render(){
 }
 async function refresh(){
   state=await api("state?offset="+offset+(view==="history"?filters:""))
-  if(view==="merchant"&&hasShop&&state.user.role==="admin")state.merchant=await api("shop/manage?stage="+shopStage+"&offset="+shopOffset)
+  if(view==="firewall"&&state.user.role!=="support"){
+    state.fwRules=await api("firewall/rules")
+    state.fwTaints=await api("firewall/taints")
+  }
   if(state.user.role!=="support"){
     if(!alertFeed||view==="alerts"){alertFeed=await api("insights/alerts");latestAlert=alertFeed.items[0]?.id||0}
     if(view==="metrics")state.activity=await api("insights/activity?"+new URLSearchParams(Object.entries(activityFilter).filter(([,v])=>v)))
@@ -275,6 +287,7 @@ function describe(job){
   } else if(job.stage==="SUCCESS"){
     html+='<p>Geçmişte işlem sonucu saklanmaz.</p>'
   }
+  if(job.dlp_redacted)html='<p class="alert">Çıktıdaki hassas veriler maskelendi: '+Object.entries(job.dlp_redacted).map(([k,v])=>'<code>'+esc(k)+' ('+v+')</code>').join(" ")+'</p>'+html
   html+=riskDetail(job)
   if(job.risk?.shadow)html+='<p>Gölge model · '+esc(job.risk.shadow.version)+' · '+esc(job.risk.shadow.score)+' · Kararı etkilemedi.</p>'
   if(job.features)html+='<p>Son 10 dakikada '+job.features.calls_600+' önceki istek, bu taleple '+job.features.distinct_600+' farklı kaynak.</p>'
@@ -312,10 +325,10 @@ function describe(job){
 let filters=""
 let draft=null, viewing=null
 async function act(action,id){
+  if(action.startsWith("fw"))return firewallAction(action,id)
   if(action.startsWith("version"))return versionAction(action,id)
   if(action.startsWith("quarantine"))return quarantineAction(action,id)
   if(action.startsWith("grant"))return toolAction(action,id)
-  if(action.startsWith("shop"))return shopAction(action,id)
   if(action==="seen"){await api("insights/ack",{cursor:+id});return refresh()}
   if(action==="agentView"){activityFilter={agent:id,user:"",hours:activityFilter.hours};return refresh()}
   if(action==="reportOpen")return reportDetail(id)
@@ -372,10 +385,11 @@ async function act(action,id){
 }
 async function submit(formEl){
   const data=Object.fromEntries(new FormData(formEl))
+  if(formEl.id.startsWith("fw"))return firewallSubmit(formEl.id,data)
   if(formEl.id==="versionFilter"){versionFilter=data.name.trim();offset=0;return refresh()}
   if(formEl.id==="grantForm")return saveGrant(data)
   if(formEl.id==="writeForm")return submitWrite(formEl,data)
-  if(formEl.id.startsWith("shop"))return shopSubmit(formEl.id,data)
+  if(formEl.id==="argForm")return submitArgs(formEl,data)
   if(formEl.id==="activityFilter"){activityFilter=data;return refresh()}
   if(formEl.id==="login"){
     if(inviteMode){
@@ -443,4 +457,4 @@ document.addEventListener("submit",e=>{
   busy(()=>submit(e.target))
 })
 window.addEventListener("pageshow",e=>{if(e.persisted)location.reload()})
-busy(async()=>{const access=await api("access");oidc=access.oidc;hasShop=!!access.shop;try{await refresh()}catch{login()}})
+busy(async()=>{const access=await api("access");oidc=access.oidc;try{await refresh()}catch{login()}})

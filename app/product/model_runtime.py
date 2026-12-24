@@ -5,7 +5,7 @@ import socket
 import subprocess
 from pathlib import Path
 
-from app.services.local_agent import MODEL_URL
+from .planner import MODEL_URL
 
 
 def start_local():

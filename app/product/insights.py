@@ -1,7 +1,10 @@
 """Bounded, role-restricted activity views. Never include prompts, tokens or order contents."""
 
 import json
+import os
+import re
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import JSON, Column, ForeignKey, Integer, String, func
@@ -11,7 +14,7 @@ from .gateway import summary
 from .store import Base, Event, Installation, Job, User, Worker, now
 
 router = APIRouter(prefix="/v1")
-TZ = timezone(timedelta(hours=3))
+DEFAULT_TZ = timezone(timedelta(hours=3))
 DAY = 86400
 KINDS = (
     "REVIEW_REQUESTED",
@@ -21,8 +24,34 @@ KINDS = (
     "AGENT_SUSPEND",
     "UNKNOWN",
     "RISK_ALERT",
+    "DLP_ALERT",
+    "INJECTION_ALERT",
+    "FIREWALL_BLOCK",
+    "TAINT_CLEARED",
     "RESTORED",
 )
+
+
+def configured_tz():
+    spec = os.getenv("AGENTGATE_TZ", "").strip()
+    if not spec:
+        return DEFAULT_TZ, "UTC+03:00"
+    if spec.upper() == "UTC":
+        return timezone.utc, "UTC"
+    match = re.fullmatch(r"(?:UTC)?([+-])(\d{2}):(\d{2})", spec, re.IGNORECASE)
+    if match:
+        sign = 1 if match.group(1) == "+" else -1
+        hours, minutes = int(match.group(2)), int(match.group(3))
+        if hours <= 14 and minutes < 60:
+            delta = timedelta(hours=hours, minutes=minutes) * sign
+            label = f"UTC{match.group(1)}{hours:02d}:{minutes:02d}"
+            return timezone(delta), label
+        raise ValueError("Geçersiz AGENTGATE_TZ ofseti.")
+    try:
+        tz = ZoneInfo(spec)
+    except ZoneInfoNotFoundError:
+        raise ValueError("Geçersiz AGENTGATE_TZ saat dilimi.") from None
+    return tz, spec
 
 
 class DailyReport(Base):
@@ -45,14 +74,20 @@ def supervisor(actor=Depends(human)):
 
 
 def day_start(t):
-    return (t + 10800) // DAY * DAY - 10800
+    tz, _ = configured_tz()
+    local = datetime.fromtimestamp(t, tz).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    return int(local.timestamp())
 
 
 def day_name(t):
-    return datetime.fromtimestamp(t, TZ).date().isoformat()
+    tz, _ = configured_tz()
+    return datetime.fromtimestamp(t, tz).date().isoformat()
 
 
 def report(db, start, end):
+    _, tz_label = configured_tz()
     q = db.query(Job).filter(Job.created >= start, Job.created < end)
 
     def groups(key):
@@ -62,7 +97,7 @@ def report(db, start, end):
     return {
         "from": start,
         "until": end,
-        "timezone": "UTC+03:00",
+        "timezone": tz_label,
         "requests": sum(decisions.values()),
         "decisions": decisions,
         "stages": groups(Job.stage),
@@ -184,28 +219,34 @@ def activity(
 ):
     t = now()
     bucket = 3600 if hours <= 24 else DAY
+    base = day_start(t)
     start = (
         (t // bucket - hours * 3600 // bucket + 1) * bucket
         if bucket == 3600
-        else day_start(t) - ((hours - 1) // 24) * DAY
+        else base - ((hours - 1) // 24) * DAY
     )
     q = db.query(Job).filter(Job.created >= start, Job.created <= t)
     if agent:
         q = q.filter(Job.agent == agent)
     if user:
         q = q.filter(Job.user == user)
-    group = Job.created // bucket if bucket == 3600 else (Job.created + 10800) // bucket
-    groups = q.with_entities(
-        group.label("period"), Job.decision, func.count()
-    ).group_by("period", Job.decision)
     bars = [
         {"time": i, "ALLOW": 0, "BLOCK": 0, "MONITOR": 0, "APPROVAL": 0}
         for i in range(start, t + 1, bucket)
     ]
-    for block, decision, total in groups:
-        idx = int(block) - (start + (10800 if bucket == DAY else 0)) // bucket
-        if 0 <= idx < len(bars):
-            bars[idx][decision] = total
+    if bucket == 3600:
+        groups = q.with_entities(
+            (Job.created // bucket).label("period"), Job.decision, func.count()
+        ).group_by("period", Job.decision)
+        for block, decision, total in groups:
+            idx = int(block) - start // bucket
+            if 0 <= idx < len(bars):
+                bars[idx][decision] = total
+    else:
+        for created, decision in q.with_entities(Job.created, Job.decision):
+            idx = (created - start) // bucket
+            if 0 <= idx < len(bars):
+                bars[idx][decision] += 1
     counts = (
         q.with_entities(Job.agent, Job.user, func.count().label("amount"))
         .group_by(Job.agent, Job.user)

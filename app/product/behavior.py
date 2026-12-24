@@ -4,7 +4,7 @@ from statistics import median
 
 from sqlalchemy import case, func, text
 
-from app.services.decisions import Control
+from .decisions import Control
 
 from .store import Job
 

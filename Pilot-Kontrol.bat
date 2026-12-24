@@ -9,7 +9,7 @@ set AGENTGATE_MODELS=
 set AGENTGATE_STORE=
 set AGENTGATE_DB=
 set DATABASE_URL=sqlite://
-echo Kiyi Kahve - 120 istek ve yedek kontrolu. Yalnizca gecici veriler kullanilir.
+echo AgentGate - 120 istek ve yedek kontrolu. Yalnizca gecici veriler kullanilir.
 ".venv\Scripts\python.exe" -B -m checks.pilot
 if errorlevel 1 (
   echo Kontrol tamamlanamadi.

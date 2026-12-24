@@ -1,4 +1,4 @@
-"""Single admission and delivery path for interactive, model and delegated requests."""
+"""Single admission and delivery path for interactive, model, proxy and delegated requests."""
 
 import hashlib
 import secrets
@@ -8,12 +8,22 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import Field
 
-from app.services.decisions import decide
-
 from .auth import Body, human, identify, session
 from .behavior import baseline, control, measure
+from .decisions import Control, decide, escalate
+from .firewall import evaluate_rules
+from .inspector import (
+    get_taint,
+    has_high_confidence_secret,
+    inspect_payload,
+    record_taint,
+    redact_payload,
+    scan_egress_urls,
+    scan_payload_injection,
+    taint_control,
+)
 from .planner import models
-from .proposals import APPROVAL_TTL
+from .proposals import APPROVAL_TTL, JsonProposal
 from .quarantine import restore_pending
 from .source import SourceError
 from .store import Assignment, Event, Grant, Job, Policy, User, Worker, audit, lock, now
@@ -83,6 +93,8 @@ def summary(job):
 def within_scope(actor, name, assignment):
     if not actor.agent:
         return True
+    if actor.grant_id == "*":
+        return name != ORDER_STATUS
     if not actor.grant_id:
         return name == ORDER_STATUS
     return name != ORDER_STATUS and assignment == actor.grant_id
@@ -176,10 +188,23 @@ def recheck(db, request, job_id, expected, *, exclusive=False):
     if not action or action.target != job.target:
         finalize(db, job, "CANCELLED", "ACCESS_CHANGED")
         raise HTTPException(409, "İşlem kapsamı değişti.")
+    taint = get_taint(db, job.session)
+    t_ctrl = taint_control(taint, action.tool.classification)
+    if t_ctrl and t_ctrl.action == "BLOCK":
+        audit(
+            db,
+            job.user,
+            "FIREWALL_BLOCK",
+            job.id,
+            code=t_ctrl.code,
+            tool=action.tool.name,
+        )
+        finalize(db, job, "CANCELLED", t_ctrl.code)
+        raise HTTPException(403, t_ctrl.explanation)
     return job, action
 
 
-def deliver(db, request, response, job_id, expected):
+def deliver(db, request, response, job_id, expected, arguments=None):
     job, action = recheck(db, request, job_id, expected)
     if expected == "READY":
         db.get(User, job.user, populate_existing=True, with_for_update=True)
@@ -189,7 +214,7 @@ def deliver(db, request, response, job_id, expected):
         if control(features, db.get(Policy, job.policy)).action == "BLOCK":
             finalize(db, job, "CANCELLED", "QUOTA_CHANGED")
             raise HTTPException(409, "Güncel kota işleme izin vermiyor.")
-    if action.tool.prepare:
+    if action.tool.prepare or (job.risk or {}).get("write"):
         proposal = request.app.state.proposals.get(job)
         if not proposal or job.review != "APPROVED":
             finalize(db, job, "CANCELLED", "PROPOSAL_LOST")
@@ -198,9 +223,70 @@ def deliver(db, request, response, job_id, expected):
     job.stage = "RUNNING"
     audit(db, job.user, "SOURCE_STARTED", job_id)
     db.commit()
-    if action.tool.prepare:
+    if action.tool.prepare or (job.risk or {}).get("write"):
         return execute_write(db, request, response, job_id)
-    return fetch_result(db, request, response, job_id, action)
+    return fetch_result(db, request, response, job_id, action, arguments=arguments)
+
+
+def _inspect_egress(db, job, action, result, elapsed, response):
+    """Apply DLP and prompt-injection/taint controls to tool outputs."""
+    dlp_mode = (job.risk or {}).get("dlp_mode", "REDACT")
+    redacted_findings: dict[str, int] = {}
+    if dlp_mode != "OFF":
+        if dlp_mode == "BLOCK":
+            findings = inspect_payload(result)
+            if findings:
+                audit(
+                    db,
+                    job.user,
+                    "DLP_ALERT",
+                    job.id,
+                    code="DLP_OUTPUT_BLOCKED",
+                    direction="egress",
+                    findings=findings,
+                )
+                finalize(db, job, "BLOCKED", "DLP_OUTPUT_BLOCKED", elapsed)
+                response.status_code = 403
+                return None, {}, True
+        elif dlp_mode == "REDACT":
+            result, redacted_findings = redact_payload(result)
+            if redacted_findings:
+                audit(
+                    db,
+                    job.user,
+                    "DLP_ALERT",
+                    job.id,
+                    code="DLP_REDACTED",
+                    direction="egress",
+                    mode="REDACT",
+                    findings=redacted_findings,
+                )
+        elif dlp_mode == "MONITOR":
+            findings = inspect_payload(result)
+            if findings:
+                audit(
+                    db,
+                    job.user,
+                    "DLP_ALERT",
+                    job.id,
+                    code="DLP_MONITORED",
+                    direction="egress",
+                    mode="MONITOR",
+                    findings=findings,
+                )
+    if action.tool.classification == "read_untrusted":
+        signals = scan_payload_injection(result)
+        record_taint(
+            db,
+            session_id=job.session,
+            user_id=job.user,
+            agent_id=job.agent,
+            tool_name=action.tool.name,
+            resource=action.resource,
+            signals=signals,
+            job_id=job.id,
+        )
+    return result, redacted_findings, False
 
 
 def execute_write(db, request, response, job_id):
@@ -208,7 +294,11 @@ def execute_write(db, request, response, job_id):
     # writes, revocation and policy changes, including the last access check.
     job, action = recheck(db, request, job_id, "RUNNING", exclusive=True)
     proposal = request.app.state.proposals.get(job, consume=True)
-    if not proposal or job.review != "APPROVED" or not action.tool.prepare:
+    if (
+        not proposal
+        or job.review != "APPROVED"
+        or (not action.tool.prepare and action.tool.accepts_args is None)
+    ):
         finalize(db, job, "CANCELLED", "PROPOSAL_LOST")
         raise HTTPException(409, "Taslak artık geçerli değil. Yeni talep oluşturun.")
     started = time.perf_counter()
@@ -233,16 +323,28 @@ def execute_write(db, request, response, job_id):
         finalize(db, job, "UNKNOWN", "WRITE_UNKNOWN")
         response.status_code = 503
         return summary(job)
-    finalize(
-        db, job, "SUCCESS", job.code, round((time.perf_counter() - started) * 1000, 2)
-    )
-    return {**summary(job), "result": result}
+    elapsed = round((time.perf_counter() - started) * 1000, 2)
+    redacted_findings: dict[str, int] = {}
+    if (
+        action.tool.classification in ("read_untrusted", "egress")
+        or action.tool.name.startswith("mcp_")
+    ):
+        result, redacted_findings, blocked = _inspect_egress(
+            db, job, action, result, elapsed, response
+        )
+        if blocked:
+            return summary(job)
+    finalize(db, job, "SUCCESS", job.code, elapsed)
+    payload = {**summary(job), "result": result}
+    if redacted_findings:
+        payload["dlp_redacted"] = redacted_findings
+    return payload
 
 
-def fetch_result(db, request, response, job_id, action):
+def fetch_result(db, request, response, job_id, action, arguments=None):
     t = time.perf_counter()
     try:
-        result = action.execute()
+        result = action.execute(arguments=arguments)
     except SourceError as error:
         return finish_error(
             db, job_id, str(error), response, elapsed=(time.perf_counter() - t) * 1000
@@ -251,8 +353,56 @@ def fetch_result(db, request, response, job_id, action):
         return finish_error(db, job_id, "SOURCE_ERROR", response)
     elapsed = round((time.perf_counter() - t) * 1000, 2)
     job, _ = recheck(db, request, job_id, "RUNNING")
+    result, redacted_findings, blocked = _inspect_egress(
+        db, job, action, result, elapsed, response
+    )
+    if blocked:
+        return summary(job)
     finalize(db, job, "SUCCESS", job.code, elapsed)
-    return {**summary(job), "result": result}
+    payload = {**summary(job), "result": result}
+    if redacted_findings:
+        payload["dlp_redacted"] = redacted_findings
+    return payload
+
+
+@router.get("/agent/grants")
+def agent_grants(request: Request, db=Depends(session)):
+    actor = identify(db, request)
+    if not actor.agent:
+        raise HTTPException(403, "Ajan oturumu gerekli.")
+    config = lock(db, shared=True)
+    if config.paused:
+        return {"grants": []}
+    query = db.query(Grant).filter(
+        Grant.user == actor.user,
+        Grant.agent == actor.agent,
+        Grant.store == config.store,
+        Grant.active.is_(True),
+        Grant.expiry > now(),
+    )
+    if actor.grant_id == "*":
+        pass
+    elif actor.grant_id:
+        query = query.filter(Grant.id == actor.grant_id)
+    else:
+        return {"grants": []}
+    registry = request.app.state.registry
+    items = []
+    for grant in query.order_by(Grant.expiry.desc()).limit(200):
+        tool = registry.tools.get(grant.tool)
+        if not tool:
+            continue
+        items.append(
+            {
+                "id": grant.id,
+                "tool": grant.tool,
+                "resource": grant.resource,
+                "minimum": "APPROVAL" if grant.review else tool.minimum.action,
+                "expiry": grant.expiry,
+                "write": tool.prepare is not None,
+            }
+        )
+    return {"grants": items}
 
 
 @router.post("/requests")
@@ -308,16 +458,108 @@ def submit(
     if data.tool != ORDER_STATUS and data.task:
         allowed = False
     action = resolve(request, config, data.tool, assignment) if allowed else None
-    if action and data.arguments and not action.tool.prepare:
+    if (
+        action
+        and data.arguments
+        and not action.tool.prepare
+        and action.tool.accepts_args is None
+    ):
         action = None
     allowed = action is not None
     target = action.target if allowed else ""
+    resource_label = action.resource if allowed else ""
+    validated_args = None
+    arg_error = None
+    if allowed and action.tool.accepts_args is not None:
+        try:
+            validated_args = action.tool.accepts_args(data.arguments)
+        except SourceError as error:
+            arg_error = str(error)
+
     t = now()
     features = measure(db, actor.user, agent.id, target, actor.session, t)
     floor = control(features, policy)
     if action:
         floor = action.floor(floor)
+
+    taint = get_taint(db, actor.session)
+    fw = evaluate_rules(
+        db,
+        tool=data.tool,
+        resource=resource_label,
+        agent_id=agent.id,
+        tainted=taint is not None,
+    )
+    if fw.control is not None:
+        floor = escalate(floor, fw.control)
+    t_ctrl = (
+        taint_control(taint, action.tool.classification) if action else None
+    )
+    if t_ctrl is not None:
+        floor = escalate(floor, t_ctrl)
+
+    ingress_findings = {}
+    if data.arguments:
+        ingress_findings.update(inspect_payload(data.arguments))
+    if data.task:
+        for k, v in inspect_payload(data.task).items():
+            ingress_findings[k] = ingress_findings.get(k, 0) + v
+
+    dlp_blocked = bool(
+        ingress_findings
+        and fw.dlp_mode != "OFF"
+        and (fw.dlp_mode == "BLOCK" or has_high_confidence_secret(ingress_findings))
+    )
+    if dlp_blocked:
+        floor = escalate(
+            floor,
+            Control(
+                "BLOCK",
+                "DLP_BLOCKED",
+                "İstek içeriğinde hassas veri veya gizli anahtar tespit edildi.",
+                95,
+                "CRITICAL",
+            ),
+        )
+    elif ingress_findings and fw.dlp_mode in ("MONITOR", "REDACT"):
+        if fw.dlp_mode == "REDACT":
+            floor = escalate(
+                floor,
+                Control(
+                    "APPROVAL",
+                    "DLP_REVIEW",
+                    "İstek içeriğinde hassas veri tespit edildi; onay gerekli.",
+                    75,
+                    "HIGH",
+                ),
+            )
+
+    url_violations: list[str] = []
+    if data.arguments and (
+        data.tool.startswith("mcp_")
+        or (action is not None and action.tool.classification == "egress")
+    ):
+        url_violations = scan_egress_urls(data.arguments)
+        if url_violations:
+            floor = escalate(
+                floor,
+                Control(
+                    "BLOCK",
+                    "SSRF_BLOCKED",
+                    "İstek parametrelerinde güvensiz veya iç ağ adresi tespit edildi.",
+                    95,
+                    "CRITICAL",
+                ),
+            )
+
     risk = decide(allowed, floor, lambda: baseline(features))
+    if arg_error and risk["intervention"] != "BLOCK":
+        risk.update(
+            intervention="BLOCK",
+            reason_code=arg_error,
+            explanation="Araç parametreleri doğrulanamadı.",
+        )
+
     proposal = None
     if action and action.tool.prepare and risk["intervention"] != "BLOCK":
         if risk["intervention"] != "APPROVAL":
@@ -332,7 +574,28 @@ def submit(
             )
         else:
             risk.update(write=True, bytes=len(proposal.payload))
+    elif (
+        action
+        and action.tool.prepare is None
+        and action.tool.accepts_args is not None
+        and risk["intervention"] == "APPROVAL"
+    ):
+        proposal = JsonProposal("", arguments=validated_args or {})
+        risk.update(write=True, bytes=len(proposal.payload))
     risk["tool"] = data.tool
+    risk["dlp_mode"] = fw.dlp_mode
+    if url_violations:
+        risk["url_violations"] = url_violations
+    if fw.rule_id or fw.guardrail:
+        risk["firewall"] = fw.summary()
+    if taint is not None and action and action.tool.classification in ("write", "exec", "egress"):
+        risk["taint"] = {
+            "severity": taint.severity,
+            "source_tool": taint.source_tool,
+            "signals": list(taint.signals or []),
+        }
+    if ingress_findings:
+        risk["dlp_ingress"] = ingress_findings
     if allowed and data.tool != ORDER_STATUS:
         risk["resource"] = action.resource
         risk["minimum"] = "APPROVAL" if action.review else action.tool.minimum.action
@@ -373,6 +636,23 @@ def submit(
         decision=decision,
         code=job.code,
     )
+    if ingress_findings and fw.dlp_mode != "OFF":
+        audit(
+            db,
+            actor.user,
+            "DLP_ALERT",
+            job.id,
+            code="DLP_BLOCKED" if dlp_blocked else "DLP_REVIEW",
+            direction="ingress",
+            findings=ingress_findings,
+        )
+    if decision == "BLOCK" and job.code in (
+        "FIREWALL_SENSITIVE_PATH",
+        "FIREWALL_RULE",
+        "TAINT_INJECTION_BLOCK",
+        "SSRF_BLOCKED",
+    ):
+        audit(db, actor.user, "FIREWALL_BLOCK", job.id, code=job.code, tool=data.tool)
     if decision in ("BLOCK", "MONITOR") or features["unusual_volume"]:
         reason = "UNUSUAL_VOLUME" if decision == "ALLOW" else job.code
         audit(db, actor.user, "RISK_ALERT", job.id, code=reason)
@@ -392,7 +672,9 @@ def submit(
         f"decision;dur={(time.perf_counter() - started) * 1000:.2f}"
     )
     if direct:
-        return fetch_result(db, request, response, job.id, action)
+        return fetch_result(
+            db, request, response, job.id, action, arguments=validated_args
+        )
     if proposal:
         response.status_code = 202
         return summary(job)
@@ -401,18 +683,18 @@ def submit(
         return summary(job)
     if data.task:
         try:
-            proposal = (
+            proposal_tool = (
                 request.app.state.planner(data.task)
                 if data.profile == "default"
                 else request.app.state.planner(data.task, data.profile)
             )
         except Exception:
             return finish_error(db, job.id, "MODEL_UNAVAILABLE", response)
-        if proposal != data.tool:
+        if proposal_tool != data.tool:
             return finish_error(
                 db,
                 job.id,
-                "CLARIFY" if proposal == "clarify" else "UNSUPPORTED",
+                "CLARIFY" if proposal_tool == "clarify" else "UNSUPPORTED",
                 response,
                 status=422,
             )
@@ -423,7 +705,7 @@ def submit(
         db.commit()
         response.status_code = 202
         return summary(job)
-    return deliver(db, request, response, job.id, "PLANNING")
+    return deliver(db, request, response, job.id, "PLANNING", arguments=validated_args)
 
 
 @router.get("/requests/{job_id}")
@@ -557,7 +839,11 @@ def review(
             if data.proposal_id != proposal.id:
                 raise HTTPException(409, "Onaydan önce yazılacak içeriği inceleyin.")
             action = resolve(request, config, tool_name(job), grant)
-            if not action or action.target != job.target or not action.tool.prepare:
+            if (
+                not action
+                or action.target != job.target
+                or (not action.tool.prepare and action.tool.accepts_args is None)
+            ):
                 finalize(db, job, "CANCELLED", "ACCESS_CHANGED")
                 raise HTTPException(409, "İşlem kapsamı değişti.")
             if action.tool.verify:

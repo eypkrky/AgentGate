@@ -7,9 +7,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from app.services.decisions import ORDER, Control
+from .decisions import ORDER, Control
 
-from .proposals import Proposal
+from .proposals import JsonProposal, Proposal
 from .store import now
 
 ORDER_STATUS = "orders.get_status"
@@ -29,6 +29,8 @@ class Tool:
     options: tuple[str, ...] = ()
     prepare: Callable[[str, dict], Proposal] | None = None
     verify: Callable[[str, Proposal], None] | None = None
+    classification: str = "read_trusted"
+    accepts_args: Callable[[dict], dict] | None = None
 
 
 @dataclass(frozen=True)
@@ -52,11 +54,15 @@ class Action:
             )
         return max(controls, key=lambda c: ORDER.index(c.action))
 
-    def execute(self, proposal=None):
+    def execute(self, proposal=None, arguments=None):
         if self.tool.prepare:
             if not isinstance(proposal, Proposal):
                 raise ValueError("Onaylanmış içerik gerekli.")
             return self.tool.run(self.resource, proposal)
+        if self.tool.accepts_args is not None:
+            if isinstance(proposal, JsonProposal):
+                return self.tool.run(self.resource, proposal.arguments)
+            return self.tool.run(self.resource, arguments or {})
         return self.tool.run(self.resource)
 
 

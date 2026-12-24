@@ -13,6 +13,4 @@ if __name__ == "__main__":
                 if name != "runtime.env":
                     handle.write(secrets.token_urlsafe(42))
             path.chmod(0o600)
-    print(
-        "Yerel Compose ayarları hazır. Kıyı için AGENTGATE_STORE=kiyi seçin. .private klasörünü paylaşmayın."
-    )
+    print("Yerel Compose ayarları hazır. .private klasörünü paylaşmayın.")

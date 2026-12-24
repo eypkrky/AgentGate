@@ -1,5 +1,6 @@
 """Short-lived, immutable input for a single reviewed operation in the local process."""
 
+import json
 import secrets
 from contextlib import nullcontext
 from dataclasses import dataclass, field
@@ -37,18 +38,56 @@ class Proposal:
         """Finalize any reserved recovery record together with the job."""
 
 
+@dataclass(frozen=True)
+class JsonProposal(Proposal):
+    """Immutable validated arguments for a reviewed proxy/external tool call."""
+
+    arguments: dict = field(repr=False)
+
+    @property
+    def payload(self):
+        return json.dumps(
+            self.arguments, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+
+    def preview(self):
+        return {
+            "id": self.id,
+            "kind": "arguments",
+            "text": json.dumps(self.arguments, ensure_ascii=False, indent=2),
+            "bytes": len(self.payload),
+        }
+
+
 class Proposals:
     """Read only through the job's authorization checks. No disk or database copies."""
+
+    MAX_TOTAL = 128
+    MAX_PER_USER = 16
+    MAX_PER_AGENT = 8
 
     def __init__(self):
         self._lock = Lock()
         self._pending = {}
 
+    def _evict_expired(self, current: int):
+        expired = [k for k, (expiry, _, _, _) in self._pending.items() if expiry <= current]
+        for key in expired:
+            del self._pending[key]
+
     def add(self, job, proposal):
         with self._lock:
-            if len(self._pending) >= 128 or job.id in self._pending:
+            current = now()
+            self._evict_expired(current)
+            if len(self._pending) >= self.MAX_TOTAL or job.id in self._pending:
                 return False
-            self._pending[job.id] = (job.created + APPROVAL_TTL, proposal)
+            user_count = sum(1 for _, u, _, _ in self._pending.values() if u == job.user)
+            if user_count >= self.MAX_PER_USER:
+                return False
+            agent_count = sum(1 for _, _, a, _ in self._pending.values() if a == job.agent)
+            if agent_count >= self.MAX_PER_AGENT:
+                return False
+            self._pending[job.id] = (job.created + APPROVAL_TTL, job.user, job.agent, proposal)
             return True
 
     def get(self, job, *, consume=False):
@@ -56,10 +95,11 @@ class Proposals:
             item = self._pending.get(job.id)
             if not item:
                 return None
-            expiry, proposal = item
-            if consume or expiry <= now():
+            expiry, _, _, proposal = item
+            current = now()
+            if consume or expiry <= current:
                 del self._pending[job.id]
-            return proposal if expiry > now() else None
+            return proposal if expiry > current else None
 
     def discard(self, job_id):
         with self._lock:

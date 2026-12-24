@@ -37,7 +37,6 @@ class Installation(Base):
     store = Column(String, nullable=False)
     policy = Column(Integer, nullable=False, default=1)
     paused = Column(Boolean, nullable=False, default=False)
-    shop_open = Column(Boolean, nullable=False, default=True)
 
 
 class Policy(Base):
@@ -181,6 +180,41 @@ class Job(Base):
     label = Column(String)
 
 
+class FirewallRule(Base):
+    """Declarative firewall rules. Rules can only escalate mandatory controls."""
+
+    __tablename__ = "firewall_rules"
+    __table_args__ = (Index("ix_firewall_rules_active", "enabled", "priority"),)
+    id = Column(String(32), primary_key=True, default=uid)
+    name = Column(String(80), nullable=False, unique=True)
+    priority = Column(Integer, nullable=False, default=100)
+    enabled = Column(Boolean, nullable=False, default=True)
+    tool_pattern = Column(String(80), nullable=False, default="*")
+    resource_pattern = Column(String(120), nullable=False, default="*")
+    agent_id = Column(String(32))
+    tainted_only = Column(Boolean, nullable=False, default=False)
+    action = Column(String(16), nullable=False)
+    dlp_mode = Column(String(16), nullable=False, default="REDACT")
+    created = Column(Integer, nullable=False, default=now)
+    updated = Column(Integer, nullable=False, default=now)
+
+
+class SessionTaint(Base):
+    """Tracks untrusted data exposure and injection signals per active session."""
+
+    __tablename__ = "session_taints"
+    session = Column(String(64), primary_key=True)
+    user = Column(ForeignKey("users.id"), nullable=False, index=True)
+    agent = Column(String(32))
+    severity = Column(String(24), nullable=False)
+    source_tool = Column(String(80), nullable=False)
+    source_resource = Column(String(120), nullable=False, default="")
+    signals = Column(JSON, nullable=False)
+    reads = Column(Integer, nullable=False, default=1)
+    created = Column(Integer, nullable=False, default=now)
+    updated = Column(Integer, nullable=False, default=now)
+
+
 class Event(Base):
     __tablename__ = "audit_events"
     id = Column(Integer, primary_key=True)
@@ -200,10 +234,7 @@ def connect(url=None):
     if not url:
         directory = ROOT / ".local"
         directory.mkdir(exist_ok=True)
-        name = (
-            "kiyi.db" if os.environ.get("AGENTGATE_STORE") == "kiyi" else "workspace.db"
-        )
-        url = "sqlite:///" + (directory / name).as_posix()
+        url = "sqlite:///" + (directory / "workspace.db").as_posix()
     args = (
         {"check_same_thread": False, "timeout": 10} if url.startswith("sqlite") else {}
     )

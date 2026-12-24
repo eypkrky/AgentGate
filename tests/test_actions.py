@@ -340,10 +340,10 @@ def test_custom_tool_uses_shared_policy_without_order_source(env):
     from fastapi.testclient import TestClient
     from test_workspace import BASE, PASS
 
+    from app.product.decisions import Control
     from app.product.main import create_app
     from app.product.source import Orders
     from app.product.tools import Tool
-    from app.services.decisions import Control
 
     lookup = Mock(return_value={"text": "Free"})
     calendar = Tool(

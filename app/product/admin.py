@@ -6,15 +6,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import Field
 from sqlalchemy import func
 
-from app.core.security import generate_api_key, hash_api_key
-from app.services.decisions import ORDER
+from .decisions import ORDER
+from .security import generate_api_key, hash_api_key
 
 from .auth import Body, admin, human, session
 from .behavior import control
 from .gateway import summary
 from .planner import choices
 from .quarantine import DeleteTool, restoring, same_file_name
-from .shop import SHOP, Purchase
 from .source import SourceError
 from .store import (
     Assignment,
@@ -195,10 +194,15 @@ def issue_grant(
     )
     if not action or data.tool == ORDER_STATUS or action.tool.minimum.action == "BLOCK":
         raise HTTPException(422, "Araç veya kaynak geçerli değil.")
+    name_match = (
+        same_file_name(Grant.resource, data.resource)
+        if data.tool.startswith("files.")
+        else Grant.resource == data.resource
+    )
     active = (
         db.query(Grant)
-        .filter_by(agent=agent.id, tool=data.tool, resource=data.resource, active=True)
-        .filter(Grant.expiry > now())
+        .filter_by(agent=agent.id, tool=data.tool, active=True)
+        .filter(name_match, Grant.expiry > now())
         .first()
     )
     if active:
@@ -404,17 +408,6 @@ def restore_file(
 def assign(data: AssignmentInput, actor=Depends(admin), db=Depends(session)):
     config = lock(db)
     support(db, data.user)
-    if config.store == SHOP and not db.get(Purchase, data.order_id):
-        raise HTTPException(404, "Bu sipariş mağazada bulunamadı.")
-    if config.store == SHOP and (
-        db.query(Assignment.id)
-        .filter_by(
-            user=data.user, store=config.store, order_id=data.order_id, active=True
-        )
-        .filter(Assignment.expiry > now())
-        .first()
-    ):
-        raise HTTPException(409, "Aynı sipariş için bu çalışanın açık bir ataması var.")
     a = Assignment(
         user=data.user,
         order_id=data.order_id,
@@ -542,6 +535,7 @@ def state(
                 "hint": t.hint,
                 "options": t.options,
                 "write": t.prepare is not None,
+                "json_args": t.name.startswith("mcp_") or t.accepts_args is not None,
             }
             for t in registry.tools.values()
             if t.name != ORDER_STATUS

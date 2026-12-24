@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 from sqlalchemy import func
 
-from app.services.decisions import Control
+from .decisions import Control
 
 from .desktop import Snapshot, linked, snapshot, text_name, text_root, verify_previous
 from .proposals import Proposal
@@ -245,4 +245,5 @@ def delete_tool(folder):
         prepare=storage.prepare,
         verify=storage.verify,
         storage=storage,
+        classification="write",
     )

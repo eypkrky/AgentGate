@@ -13,7 +13,7 @@ from pathlib import Path
 from subprocess import run as run_process
 from types import MappingProxyType
 
-from app.services.decisions import Control
+from .decisions import Control
 
 from .source import SourceError
 from .tools import Tool
@@ -135,6 +135,7 @@ def text_reader(folder):
         read,
         f"utf8-v1:{scope}",
         hint="notlar.txt",
+        classification="read_untrusted",
     )
 
 
@@ -231,6 +232,7 @@ def text_creator(folder):
         hint="yeni-not.txt",
         prepare=prepare,
         archive=archive,
+        classification="write",
     )
 
 
@@ -269,6 +271,7 @@ def text_updater(folder):
         prepare=prepare,
         archive=archive,
         verify=lambda name, proposal: verify_previous(path(name), proposal),
+        classification="write",
     )
 
 
@@ -322,6 +325,7 @@ def command_tool():
         run,
         json.dumps(["process-v1", str(executable), dict(COMMANDS)], sort_keys=True),
         options=tuple(COMMANDS),
+        classification="exec",
     )
 
 

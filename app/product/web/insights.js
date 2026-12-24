@@ -1,4 +1,8 @@
 "use strict"
+const summaryCards=items=>'<div class="metrics">'+items.map(([k,v])=>'<section><small>'+esc(k)+'</small><strong>'+esc(v)+'</strong></section>').join("")+'</div>'
+function choicesFor(name,items,value){
+ return '<select name="'+name+'">'+Object.entries(items).map(([id,title])=>'<option value="'+esc(id)+'" '+(id===value?'selected':'')+'>'+esc(title)+'</option>').join("")+'</select>'
+}
 let alertFeed=null, latestAlert=0, timerRunning=false, activityFilter={agent:"",user:"",hours:"24"}
 const decisionKeys=["ALLOW","MONITOR","APPROVAL","BLOCK"]
 const total=bar=>decisionKeys.reduce((sum,key)=>sum+(bar[key]||0),0)
@@ -58,6 +62,21 @@ function riskDetail(job){
  const model=r.profile?" · Profil "+esc(r.profile):""
  const channel={form:"Doğrudan form",model:"Model",external:"Harici ajan"}
  let result='<div class="risk"><strong>Risk · '+(r.risk_score==null?"Hesaplanmadı":r.risk_score+" / 100")+'</strong><p>'+esc(r.explanation)+'</p><small>'+esc(channel[r.channel]||"") +model+'</small>'
+ if(r.firewall){
+  const fwLabel=r.firewall.guardrail?"Koruma: "+r.firewall.guardrail:r.firewall.rule_name?"Kural: "+r.firewall.rule_name:""
+  if(fwLabel)result+='<p><span class="pill BLOCK">'+esc(fwLabel)+'</span> DLP: <code>'+esc(r.firewall.dlp_mode||"REDACT")+'</code></p>'
+ }
+ if(r.dlp_ingress){
+  result+='<p class="alert">Girdi DLP uyarısı: '+Object.entries(r.dlp_ingress).map(([k,v])=>'<code>'+esc(k)+' ('+v+')</code>').join(" ")+'</p>'
+ }
+ if(r.url_violations?.length){
+  result+='<p class="alert">URL/SSRF engeli: '+r.url_violations.map(v=>'<code>'+esc(v)+'</code>').join(" ")+'</p>'
+ }
+ if(r.taint){
+  const cls=r.taint.severity==="INJECTION_SUSPECT"?"BLOCK":"MONITOR"
+  const label=r.taint.severity==="INJECTION_SUSPECT"?"Şüpheli yönlendirme tespit edildi":"Oturum güvenilmeyen içerik okudu"
+  result+='<p><span class="pill '+cls+'">'+label+'</span> Kaynak: <code>'+esc(r.taint.source_tool)+'</code>'+(r.taint.signals?.length?' · '+r.taint.signals.map(s=>'<code>'+esc(s)+'</code>').join(" "):"")+'</p>'
+ }
  if(f){
  result+='<p>Önceki çağrılar</p>'+table(["1 dk","10 dk","1 saat","24 saat"],[[f.calls_60,f.calls_600,f.calls_3600??"—",f.calls_86400??"—"]])+
  '<p>10 dakikada '+f.denied_600+' ret · '+f.errors_600+' hata · Bu ajanla '+f.agent_calls+' istek</p>'

@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, insert, text
 from sqlalchemy.orm import sessionmaker
 
-from app.core.security import hash_api_key
+from app.product.security import hash_api_key
 from app.product.auth import bootstrap
 from app.product.main import create_app
 from app.product.store import Assignment, Job, Login, User, Worker, migrate, now

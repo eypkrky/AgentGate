@@ -2,7 +2,7 @@
 
 import secrets
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from dataclasses import dataclass
 from threading import Lock
 
@@ -11,15 +11,102 @@ from argon2.exceptions import VerificationError
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from app.core.security import hash_api_key
-
-from .store import Grant, Installation, Login, Policy, User, Worker, audit, lock, now
+from .security import hash_api_key
+from .store import (
+    Grant,
+    Installation,
+    Login,
+    Policy,
+    SessionTaint,
+    User,
+    Worker,
+    audit,
+    lock,
+    now,
+)
 
 router = APIRouter(prefix="/v1")
 hasher = PasswordHasher()
 COOKIE = "ag_session"
-attempts = deque()
-guard = Lock()
+
+
+class LoginLimiter:
+    """Bounded per-account, per-IP and global sliding-window rate limiter."""
+
+    def __init__(
+        self,
+        *,
+        window: int = 60,
+        per_user: int = 10,
+        per_ip: int = 25,
+        total: int = 200,
+        max_keys: int = 2048,
+    ):
+        self.window = window
+        self.per_user = per_user
+        self.per_ip = per_ip
+        self.total = total
+        self.max_keys = max_keys
+        self._lock = Lock()
+        self._global: deque[float] = deque()
+        self._by_user: OrderedDict[str, deque[float]] = OrderedDict()
+        self._by_ip: OrderedDict[str, deque[float]] = OrderedDict()
+
+    def clear(self):
+        with self._lock:
+            self._global.clear()
+            self._by_user.clear()
+            self._by_ip.clear()
+
+    def _prune(self, bucket: deque[float], cutoff: float):
+        while bucket and bucket[0] < cutoff:
+            bucket.popleft()
+
+    def _touch(self, store: OrderedDict[str, deque[float]], key: str, cutoff: float):
+        bucket = store.get(key)
+        if bucket is not None:
+            self._prune(bucket, cutoff)
+            if not bucket:
+                del store[key]
+                bucket = None
+            else:
+                store.move_to_end(key)
+        return bucket
+
+    def _record(
+        self, store: OrderedDict[str, deque[float]], key: str, t: float
+    ):
+        bucket = store.get(key)
+        if bucket is None:
+            if len(store) >= self.max_keys:
+                store.popitem(last=False)
+            bucket = deque()
+            store[key] = bucket
+        bucket.append(t)
+        store.move_to_end(key)
+
+    def check(self, *, user: str, ip: str):
+        with self._lock:
+            t = time.monotonic()
+            cutoff = t - self.window
+            self._prune(self._global, cutoff)
+            user_key = (user or "").strip().lower()[:64]
+            ip_key = (ip or "local")[:64]
+            user_bucket = self._touch(self._by_user, user_key, cutoff) if user_key else None
+            ip_bucket = self._touch(self._by_ip, ip_key, cutoff)
+            if (
+                (user_bucket and len(user_bucket) >= self.per_user)
+                or (ip_bucket and len(ip_bucket) >= self.per_ip)
+                or len(self._global) >= self.total
+            ):
+                raise HTTPException(429, "Giriş sınırı aşıldı. Bir dakika bekleyin.")
+            self._global.append(t)
+            if user_key:
+                self._record(self._by_user, user_key, t)
+            self._record(self._by_ip, ip_key, t)
+
+
+attempts = LoginLimiter()
 
 
 class Body(BaseModel):
@@ -128,22 +215,17 @@ def admin(actor=Depends(human)):
     return actor
 
 
-def limit_login():
-    # Local single-worker deployment. Reverse proxy must additionally limit per IP.
-    with guard:
-        t = time.monotonic()
-        while attempts and attempts[0] < t - 60:
-            attempts.popleft()
-        if len(attempts) >= 30:
-            raise HTTPException(429, "Giriş sınırı aşıldı. Bir dakika bekleyin.")
-        attempts.append(t)
+def limit_login(request: Request | None = None, name: str = ""):
+    # Local single-worker deployment. Reverse proxy must additionally enforce edge limits.
+    ip = request.client.host if (request and request.client) else "local"
+    attempts.check(user=name, ip=ip)
 
 
 @router.post("/activate")
 def activate(data: Activation, request: Request, db=Depends(session)):
     if request.app.state.oidc:
         raise HTTPException(403, "Kurumsal giriş gerekli.")
-    limit_login()
+    limit_login(request, data.name)
     lock(db)
     user = (
         db.query(User)
@@ -163,19 +245,24 @@ def activate(data: Activation, request: Request, db=Depends(session)):
 def login(data: Credentials, request: Request, response: Response, db=Depends(session)):
     if request.app.state.oidc:
         raise HTTPException(403, "Kurumsal giriş gerekli.")
-    limit_login()
+    limit_login(request, data.name)
     user = db.query(User).filter_by(name=data.name).first()
+    sso_user = bool(user and user.active and user.external_id)
+    target_hash = (
+        user.password
+        if (user and user.password and not sso_user)
+        else request.app.state.dummy
+    )
     try:
-        hasher.verify(
-            user.password if user and user.password else request.app.state.dummy,
-            data.password.get_secret_value(),
-        )
+        hasher.verify(target_hash, data.password.get_secret_value())
     except VerificationError:
+        if sso_user:
+            raise HTTPException(403, "Kurumsal giriş gerekli.") from None
         raise HTTPException(401, "Kullanıcı adı veya parola hatalı.") from None
+    if sso_user:
+        raise HTTPException(403, "Kurumsal giriş gerekli.")
     if not user or not user.active or not user.password:
         raise HTTPException(401, "Kullanıcı adı veya parola hatalı.")
-    if user.external_id:
-        raise HTTPException(403, "Kurumsal giriş gerekli.")
     issue_session(db, user, request, response)
     return {"role": user.role}
 
@@ -207,6 +294,7 @@ def logout(response: Response, actor=Depends(human), db=Depends(session)):
     db.query(Login).filter(
         (Login.digest == actor.digest) | (Login.parent == actor.digest)
     ).delete()
+    db.query(SessionTaint).filter_by(session=actor.session).delete()
     audit(db, actor.user, "LOGOUT", actor.user)
     db.commit()
     response.delete_cookie(COOKIE)
@@ -215,6 +303,7 @@ def logout(response: Response, actor=Depends(human), db=Depends(session)):
 
 class Delegation(Body):
     assignment: str | None = Field(default=None, pattern="^[a-f0-9]{32}$")
+    all_grants: bool = False
 
 
 @router.post("/agents/{worker_id}/delegate")
@@ -235,11 +324,15 @@ def delegate(
         or actor.role != "support"
     ):
         raise HTTPException(403, "Ajan yetkilendirilemedi.")
+    if data and data.assignment and data.all_grants:
+        raise HTTPException(422, "Tek atama veya tüm yetkiler seçeneğinden birini seçin.")
     grant_id = data.assignment if data else None
+    if data and data.all_grants:
+        grant_id = "*"
     t = now()
     parent = db.get(Login, actor.digest)
     expiry = min(t + 300, worker.expiry, parent.expiry)
-    if grant_id:
+    if grant_id and grant_id != "*":
         grant = db.get(Grant, grant_id)
         if (
             not grant

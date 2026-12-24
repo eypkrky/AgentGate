@@ -1,4 +1,4 @@
-"""Separate entry point. Never mount the demo or legacy endpoints here."""
+"""AgentGate AI Firewall entry point."""
 
 import os
 import secrets
@@ -14,14 +14,14 @@ from sqlalchemy.exc import SQLAlchemyError
 from . import (
     admin,
     auth,
+    firewall,
     gateway,
     insights,
     operations,
-    payments,
     planner,
-    shop,
     version_api,
 )
+from .mcp_proxy import load_configured_upstreams
 from .proposals import Proposals
 from .recovery import lifespan
 from .source import Orders
@@ -29,7 +29,7 @@ from .store import Installation, connect
 from .tools import Registry, order_tool
 
 
-def create_app(sessions=None, source=None, plan=None, *, sandbox=None, tools=()):
+def create_app(sessions=None, source=None, plan=None, *, tools=()):
     sessions = sessions or connect()
     source = source or Orders.configured()
     origin = os.environ.get("AGENTGATE_ORIGIN", "http://127.0.0.1:8765")
@@ -50,26 +50,34 @@ def create_app(sessions=None, source=None, plan=None, *, sandbox=None, tools=())
         installation = db.get(Installation, 1)
         if not installation or installation.store != source.store:
             raise ValueError("Kurulum eksik veya kayıtlı mağaza farklı.")
-    if source.store == shop.SHOP:
-        if not isinstance(source, Orders) or source.url or source.file:
-            raise ValueError("Kıyı kurulumu harici veri kaynağı kabul etmez.")
-        source = shop.bind(sessions)
+    workspace_tools = tuple(tools)
+    folder_name = None
+    if not workspace_tools:
+        workspace_dir = os.getenv("AGENTGATE_WORKSPACE_DIR", "").strip()
+        if workspace_dir:
+            from .desktop import local_tools
+
+            directory = Path(workspace_dir).resolve()
+            workspace_tools = local_tools(directory)
+            folder_name = directory.name
+    upstream_tools = load_configured_upstreams()
     app = FastAPI(
         title="AgentGate",
-        version="0.5.0-dev",
+        version="0.6.0-dev",
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,
     )
     app.state.sessions, app.state.source = sessions, source
-    app.state.registry = Registry([order_tool(lambda: app.state.source), *tools])
+    app.state.registry = Registry(
+        [order_tool(lambda: app.state.source), *workspace_tools, *upstream_tools]
+    )
     app.state.proposals = Proposals()
-    app.state.sandbox = sandbox
-    if sandbox and not isinstance(source, shop.PickupSource):
-        raise ValueError("Ödeme testi yalnızca Kıyı mağazası içindir.")
     app.state.planner = plan or planner.plan
     app.state.dummy = auth.hasher.hash(secrets.token_urlsafe(40))
     app.state.secure = secure
+    if folder_name:
+        app.state.folder_name = folder_name
     from .oidc import configure
 
     configure(app, origin)
@@ -77,25 +85,27 @@ def create_app(sessions=None, source=None, plan=None, *, sandbox=None, tools=())
     @app.middleware("http")
     async def protect(request: Request, call_next):
         host = request.headers.get("host", "")
-        callback = (
-            app.state.sandbox is not None
-            and request.method == "POST"
-            and request.url.path == payments.CALLBACK
-        )
         if host.lower() != parsed.netloc.lower() or (
-            not callback and request.headers.get("origin", origin) != origin
+            request.headers.get("origin", origin) != origin
         ):
             return JSONResponse({"detail": "Kaynak doğrulanamadı."}, status_code=403)
         if request.method not in ("GET", "HEAD"):
-            if not callback and request.headers.get("x-agentgate") != "1":
+            if request.headers.get("x-agentgate") != "1":
                 return JSONResponse(
                     {"detail": "İstemci doğrulaması gerekli."}, status_code=403
                 )
             size = request.headers.get("content-length", "")
+            max_size = (
+                400000
+                if request.url.path == "/v1/requests"
+                else 200000
+                if request.url.path == "/v1/firewall/import"
+                else 8192
+            )
             if (
                 not size.isdecimal()
                 or len(size) > 6
-                or int(size) > (400000 if request.url.path == "/v1/requests" else 8192)
+                or int(size) > max_size
                 or request.headers.get("transfer-encoding")
             ):
                 return JSONResponse(
@@ -132,15 +142,7 @@ def create_app(sessions=None, source=None, plan=None, *, sandbox=None, tools=())
             ready = db.get(Installation, 1) is not None
         return JSONResponse({"database": ready}, status_code=200 if ready else 503)
 
-    for module in (auth, gateway, admin, operations, insights, version_api):
+    for module in (auth, gateway, admin, firewall, operations, insights, version_api):
         app.include_router(module.router)
-    if isinstance(source, shop.PickupSource):
-        app.include_router(shop.router)
-        if sandbox:
-            app.include_router(payments.router)
-        app.mount(
-            "/shop",
-            StaticFiles(directory=Path(__file__).parent / "storefront", html=True),
-        )
     app.mount("/", StaticFiles(directory=Path(__file__).parent / "web", html=True))
     return app

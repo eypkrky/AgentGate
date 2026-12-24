@@ -32,7 +32,6 @@ def sweep(sessions, proposals=None, startup_registry=None):
             reconcile_restores(db, config, startup_registry)
             reconcile_versions(db, config, startup_registry)
         from .insights import generate_daily
-        from .payments import expire_payments
 
         t = now()
         expire(db, t)
@@ -43,7 +42,6 @@ def sweep(sessions, proposals=None, startup_registry=None):
                     job.review = "CANCELLED"
                     audit(db, "system", job.stage, job.id, code=job.code)
             proposals.sweep(db)
-        expire_payments(db, t)
         generate_daily(db, t)
         db.commit()
 

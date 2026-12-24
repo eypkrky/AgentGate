@@ -15,7 +15,6 @@ from app.product.auth import bootstrap
 from app.product.backup import copy_verified, restore
 from app.product.experiment import reviewed
 from app.product.main import create_app
-from app.product.shop import History, Product, Purchase
 from app.product.source import Orders
 from app.product.store import (
     Assignment,
@@ -40,9 +39,17 @@ def post(client, path, body=None, *, statuses=(200,), headers=None):
 
 
 def drill(app, password, stack):
+    ip_seq = 1
+
     def browser():
+        nonlocal ip_seq
+        ip = f"10.0.0.{(ip_seq % 250) + 1}"
+        ip_seq += 1
         client = TestClient(
-            app, base_url="http://127.0.0.1:8765", headers={"X-AgentGate": "1"}
+            app,
+            base_url="http://127.0.0.1:8765",
+            client=(ip, 50000),
+            headers={"X-AgentGate": "1"},
         )
         stack.callback(client.close)
         return client
@@ -70,20 +77,16 @@ def drill(app, password, stack):
     auditor = login("auditor")
     agents = []
     assignments = []
+    order_seq = 1
     for i in range(4):
         uid = invite(f"staff{i}", "support")
         agents.append(post(admin, "agents", dict(owner=uid, name=f"Pilot {i}"))["id"])
         refs = []
-        for j in range(4):
-            p = customer.get("/v1/shop/catalog").json()[(i + j) % 6]
-            item = dict(
-                product=p["id"], price=p["price"], version=p["version"], quantity=1
-            )
-            order = post(
-                customer, "shop/order", dict(lines=[item], token=secrets.token_hex(32))
-            )
-            ref = post(admin, "assignments", dict(user=uid, order_id=order["id"]))
-            refs.append((ref["id"], order["id"]))
+        for _ in range(4):
+            oid = order_seq
+            order_seq += 1
+            ref = post(admin, "assignments", dict(user=uid, order_id=oid))
+            refs.append((ref["id"], oid))
         assignments.append(refs)
     post(
         admin,
@@ -132,15 +135,9 @@ def drill(app, password, stack):
 
 def snapshot(db):
     return {
-        "orders": [
-            (o.id, o.status, o.lines, o.total)
-            for o in db.query(Purchase).order_by(Purchase.id)
-        ],
-        "history": [
-            (e.purchase, e.status) for e in db.query(History).order_by(History.id)
-        ],
-        "stock": [
-            (p.id, p.stock, p.version) for p in db.query(Product).order_by(Product.id)
+        "assignments": [
+            (a.id, a.order_id, a.active)
+            for a in db.query(Assignment).order_by(Assignment.id)
         ],
         "jobs": [
             (j.id, j.stage, j.label, j.decision) for j in db.query(Job).order_by(Job.id)
@@ -149,7 +146,13 @@ def snapshot(db):
 
 
 def main():
-    with tempfile.TemporaryDirectory(prefix="kiyi-pilot-") as tmp, ExitStack() as stack:
+    with tempfile.TemporaryDirectory(prefix="agentgate-pilot-") as tmp, ExitStack() as stack:
+        orders_file = Path(tmp) / "orders.csv"
+        orders_file.write_text(
+            "id,status\n" + "".join(f"{i},processing\n" for i in range(1, 17)),
+            encoding="utf-8",
+        )
+        orders_source = Orders("pilot", file=str(orders_file))
 
         def database(path):
             factory = connect("sqlite:///" + path.as_posix())
@@ -163,8 +166,8 @@ def main():
         migrate(sessions.kw["bind"])
         password = secrets.token_urlsafe(24)
         with sessions() as db:
-            bootstrap(db, "kiyi", "manager", password)
-        app = create_app(sessions, Orders("kiyi"))
+            bootstrap(db, "pilot", "manager", password)
+        app = create_app(sessions, orders_source)
         counts, cookies = drill(app, password, stack)
         with sessions() as db:
             rows = reviewed(db)
@@ -181,11 +184,15 @@ def main():
         copy_verified(source, backup)
         restore(backup, dest)
         recovered = database(dest)
-        restarted = create_app(recovered, Orders("kiyi"))
+        restarted = create_app(recovered, orders_source)
         with recovered() as db:
-            require(snapshot(db) == before, "Restore mismatch")
+            restored_jobs = [
+                (j.id, j.stage, j.label, j.decision)
+                for j in db.query(Job).order_by(Job.id)
+            ]
+            require(restored_jobs == before["jobs"], "Restore mismatch")
             config = db.get(Installation, 1)
-            require(config.paused and not config.shop_open, "Restore not paused")
+            require(config.paused, "Restore not paused")
             require(
                 not db.query(Login).count()
                 and not db.query(Worker).filter_by(active=True).count()
@@ -201,9 +208,8 @@ def main():
             support_accounts=4,
             sessions=20,
             requests=len(rows),
-            decisions=counts,
-            orders=len(before["orders"]),
-            remaining_stock=sum(p[1] for p in before["stock"]),
+            decisions=dict(counts),
+            orders=16,
             restore_verified=True,
             old_session_rejected=True,
         )

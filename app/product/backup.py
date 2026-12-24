@@ -49,11 +49,7 @@ def restore(source, destination):
     try:
         migrate(engine)
         with sessions() as db:
-            from .payments import expire_payments
-
-            expire_payments(db, now(), restore=True)
             db.get(Installation, 1).paused = True
-            db.get(Installation, 1).shop_open = False
             db.query(Login).delete()
             db.query(User).update({"invitation": None, "expiry": None})
             db.query(Worker).update({"active": False, "digest": None})
@@ -81,11 +77,11 @@ def restore(source, destination):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("operation", choices=["backup", "restore", "shop"])
+    parser.add_argument("operation", choices=["backup", "restore", "local"])
     parser.add_argument("source", type=Path, nargs="?")
     parser.add_argument("destination", type=Path, nargs="?")
     args = parser.parse_args()
-    if args.operation == "shop":
+    if args.operation == "local":
         from datetime import datetime
 
         from .store import ROOT
@@ -93,9 +89,11 @@ def main():
         folder = ROOT / ".local"
         (folder / "backups").mkdir(parents=True, exist_ok=True)
         args.destination = (
-            folder / "backups" / datetime.now().strftime("kiyi-%Y%m%d-%H%M%S-%f.db")
+            folder
+            / "backups"
+            / datetime.now().strftime("workspace-%Y%m%d-%H%M%S-%f.db")
         )
-        copy_verified(folder / "kiyi.db", args.destination)
+        copy_verified(folder / "workspace.db", args.destination)
         print("Yerel yedek doğrulandı", args.destination)
         return
     if not args.source or not args.destination:
