@@ -1,0 +1,65 @@
+"""Adapter and API together, using real authorization and separate test sessions."""
+
+from unittest.mock import Mock
+
+import httpx
+import pytest
+from test_actions import command as command
+from test_actions import delegated, grant, review_as
+from test_actions import desktop as desktop
+from test_workspace import env as env
+
+pytest.importorskip("mcp")
+from examples.desktop_mcp import BoundAction
+
+
+def adapter(e, assignment, tool):
+    secret = e.admin.post("/v1/agents/" + e.agent + "/rotate").json()["key"]
+    return BoundAction(delegated(e, secret, assignment), e.agent, assignment, tool)
+
+
+def test_bound_mcp_command(command):
+    e = command
+    gateway = adapter(e, e.grant, "process.run")
+    assert gateway.call("check_action", {})["stage"] == "NO_REQUEST"
+    assert (
+        gateway.call("request_action", {"command": "other"})["stage"]
+        == "INVALID_REQUEST"
+    )
+    assert gateway.call("approve", {})["stage"] == "INVALID_REQUEST"
+    pending = gateway.call("request_action", {})
+    assert pending["stage"] == "WAITING"
+    assert gateway.call("request_action", {}) == pending
+    assert gateway.call("execute_approved", {}) == pending
+    e.process.assert_not_called()
+    assert review_as(e.lead, pending["request"]).status_code == 200
+    assert gateway.call("check_action", {})["stage"] == "READY"
+    assert gateway.call("execute_approved", {})["text"].startswith("Python ")
+    assert "text" not in gateway.call("execute_approved", {})
+    e.process.assert_called_once()
+    e.staff.post("/v1/logout")
+    assert gateway.call("request_action", {})["stage"] == "UNAVAILABLE"
+
+
+def test_missing_response_keeps_original_request_key(desktop):
+    e = desktop
+    gateway = adapter(e, grant(e), "files.read")
+    post = gateway.client.post
+    keys = []
+
+    def unreliable(*args, **kwargs):
+        keys.append(kwargs["headers"]["Idempotency-Key"])
+        result = post(*args, **kwargs)
+        if len(keys) == 1:
+            raise httpx.ReadTimeout("sensitive details")
+        return result
+
+    gateway.client.post = Mock(side_effect=unreliable)
+    lost = gateway.call("request_action", {})
+    assert lost["stage"] == "UNAVAILABLE" and "sensitive" not in str(lost)
+    replay = gateway.call("request_action", {})
+    assert replay["stage"] == "SUCCESS" and "text" not in replay
+    assert keys[0] == keys[1]
+    assert gateway.call("request_action", {})["text"] == "Çalışma notu"
+    assert keys[2] != keys[1]
+    assert "text" not in gateway.call("check_action", {})
