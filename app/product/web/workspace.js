@@ -12,7 +12,7 @@ const status = {GRANT_CREATED:"Araç yetkisi verildi",GRANT_REVOKED:"Araç yetki
   WORKER_CREATED:"Ajan oluşturuldu",INSTALL:"Kurulum",LOGIN:"Giriş",LOGOUT:"Çıkış",USER_DISABLED:"Hesap kapatıldı",
   PAUSED:"Erişim durdu",RESUMED:"Erişim açıldı",REVOKED:"Atama iptal edildi",POLICY:"Politika yayımlandı",
   ACTIVATED:"Hesap açıldı",INVITE:"Davet oluşturuldu",DELEGATED:"Yetki devredildi"}
-const messages = {FILE_READ:"Atanan dosyaya erişim izleniyor.",GRANT_REVIEW:"Bu işlem için ikinci kişi onayı gerekiyor.",GRANT_REVOKED:"Araç yetkisi geri alındı.",FILE_DENIED:"Bu dosyaya erişim yasak.",FILE_INVALID:"Dosya UTF-8 metni olmalı ve 64 KiB sınırını aşmamalı.",FILE_UNAVAILABLE:"Dosya açılamadı. Yetki verilen dosyayı kontrol edin.",UNUSUAL_VOLUME:"İstek hacmi çalışanın olağan seviyesinin üzerinde.",QUOTA_CHANGED:"Güncel kota işlemi durdurdu.",
+const messages = {PROCESS_REVIEW:"Komut için ikinci kişi onayı gerekiyor.",PROCESS_DENIED:"Bu komut erişime kapalı.",PROCESS_FAILED:"Komut tamamlanamadı.",FILE_READ:"Atanan dosyaya erişim izleniyor.",GRANT_REVIEW:"Bu işlem için ikinci kişi onayı gerekiyor.",GRANT_REVOKED:"Araç yetkisi geri alındı.",FILE_DENIED:"Bu dosyaya erişim yasak.",FILE_INVALID:"Dosya UTF-8 metni olmalı ve 64 KiB sınırını aşmamalı.",FILE_UNAVAILABLE:"Dosya açılamadı. Yetki verilen dosyayı kontrol edin.",UNUSUAL_VOLUME:"İstek hacmi çalışanın olağan seviyesinin üzerinde.",QUOTA_CHANGED:"Güncel kota işlemi durdurdu.",
   PERMITTED:"Görev, yetki ve kota doğrulandı.",POLICY_DENIED:"Yetki veya atama geçerli değil.",
   VOLUME_REVIEW:"Yoğun erişim nedeniyle ikinci kişi onayı gerekiyor.",VOLUME_MONITOR:"Yoğun erişim izlemeye alındı.",
   BEHAVIOR_MONITOR:"Son işlemlerde birden fazla yetki reddi var.",RATE_LIMIT:"İstek sınırı doldu.",
@@ -234,6 +234,10 @@ function describe(job){
     '<p>İşlem <code>'+esc(job.id)+'</code></p><p>'+fmt(job.created)+' · Politika v'+job.policy+'</p>'
   const order=job.tool==="orders.get_status"
   if(!order)html+='<p>Araç <code>'+esc(job.tool)+'</code></p>'+(job.risk?.resource?'<p>Hedef <strong>'+esc(job.risk.resource)+'</strong></p>':"")
+  if(job.tool==="process.run"&&job.risk?.resource){
+    const info={"python.version":"AgentGate’in kullandığı Python sürümünü gösterir.","python.platform":"AgentGate’in çalıştığı işletim sistemi türünü gösterir."}
+    html+='<p>'+esc(info[job.risk.resource])+'</p>'
+  }
   if(job.result&&!order){
     html='<pre class="toolResult">'+esc(job.result.text??JSON.stringify(job.result,null,2))+'</pre>'+html
   }else if(job.result){

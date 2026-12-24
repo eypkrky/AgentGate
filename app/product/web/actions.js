@@ -47,6 +47,7 @@ async function toolAction(action,id){
     field("Ajan ve sahibi",select("agent",agents.map(a=>option(a.id,a.name+" · "+(state.users.find(u=>u.id===a.owner)?.name||""))).join("")))+
     field("İzin verilen kaynak",target)+
     (tool.name==="files.read"?"<small>Dosya alanındaki tek bir UTF-8 metni seçin. Adında yalnızca İngilizce harf, rakam, alt çizgi ve tire kullanın. Uzantı .txt veya .md, boyut en fazla 64 KiB.</small>":"")+
+    (tool.name==="process.run"?"<small>python.version Python sürümünü, python.platform işletim sistemi türünü gösterir. Ek parametre kabul edilmez.</small>":"")+
     field("Süre (saat)",entry("hours","","number",'value="1" min="1" max="168"'))+review,"Yetkiyi kaydet"))
  }
  const g=state.grants.find(x=>x.id===id)

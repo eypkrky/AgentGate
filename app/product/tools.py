@@ -25,6 +25,7 @@ class Tool:
     # A changed destination or operation must invalidate outstanding grants.
     scope: str
     hint: str = ""
+    options: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

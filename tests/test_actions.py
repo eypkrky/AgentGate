@@ -186,3 +186,91 @@ def test_scope_and_expiry_checked_at_execution(desktop):
         db.get(Grant, g).expiry = 1
         db.commit()
     assert call(e, "files.read", g).status_code == 403
+
+
+@pytest.fixture
+def command(desktop, monkeypatch):
+    from app.product import desktop as host
+
+    e = desktop
+    e.process = Mock(wraps=host.run_process)
+    monkeypatch.setattr(host, "run_process", e.process)
+    e.app.state.registry = Registry([e.reader, host.command_tool()])
+    e.grant = grant(e, "process.run", "python.version", review=False)
+    _, e.lead = e.create("lead", "reviewer")
+    return e
+
+
+def review_as(client, job, approve=True):
+    return client.post(
+        "/v1/reviews/" + job + "/decision",
+        json={
+            "version": 1,
+            "approve": approve,
+            "reason": "VERIFIED" if approve else "UNCONFIRMED",
+        },
+    )
+
+
+def test_fixed_command_runs_only_once_after_separate_approval(command):
+    import sys
+
+    e = command
+    assert e.staff.get("/v1/state").json()["grants"][0]["review"] is True
+    pending = call(e, "process.run", e.grant)
+    job = pending.json()["id"]
+    path = "/v1/requests/" + job
+    assert pending.status_code == 202 and pending.json()["stage"] == "WAITING"
+    assert e.lead.get(path).json()["risk"]["resource"] == "python.version"
+    assert review_as(e.staff, job).status_code == 403
+    assert e.staff.post(path + "/execute").status_code == 409
+    assert review_as(e.lead, job).json()["stage"] == "READY"
+    assert e.lead.post(path + "/execute").status_code == 404
+    e.process.assert_not_called()
+    result = e.staff.post(path + "/execute")
+    assert result.status_code == 200, result.text
+    assert result.json()["result"]["text"].startswith(
+        "Python " + sys.version.split()[0]
+    )
+    assert "result" not in e.lead.get(path).json()
+    assert e.staff.post(path + "/execute").status_code == 409
+    e.process.assert_called_once()
+    args, kwargs = e.process.call_args
+    assert args[0] == [sys.executable, "-I", "-S", "--version"]
+    assert not kwargs["shell"] and set(kwargs["env"]) <= {"SystemRoot"}
+    e.source.fetch.assert_not_called()
+
+
+def test_unknown_and_rejected_commands_never_run(command):
+    e = command
+    body = {"agent": e.agent, "tool": "process.run", "resource": "other --help"}
+    assert e.admin.post("/v1/grants", json=body).status_code == 422
+    for override in (
+        {"args": ["--help"]},
+        {"command": "python.platform"},
+        {"cwd": "."},
+    ):
+        assert call(e, "process.run", e.grant, arguments=override).status_code == 403
+    assert call(e, "files.read", e.grant).status_code == 403
+    job = call(e, "process.run", e.grant).json()["id"]
+    assert review_as(e.lead, job, False).json()["stage"] == "REJECTED"
+    assert e.staff.post("/v1/requests/" + job + "/execute").status_code == 409
+    job = call(e, "process.run", e.grant).json()["id"]
+    assert review_as(e.lead, job).status_code == 200
+    assert e.admin.post("/v1/grants/" + e.grant + "/revoke").status_code == 200
+    assert e.staff.post("/v1/requests/" + job + "/execute").status_code == 409
+    e.process.assert_not_called()
+
+
+def test_process_failure_does_not_expose_details(command):
+    import subprocess
+
+    e = command
+    job = call(e, "process.run", e.grant).json()["id"]
+    assert review_as(e.lead, job).status_code == 200
+    e.process.side_effect = subprocess.TimeoutExpired("private info", 4)
+    result = e.staff.post("/v1/requests/" + job + "/execute")
+    assert result.status_code == 503 and result.json()["code"] == "PROCESS_FAILED"
+    assert "private info" not in result.text
+    assert e.staff.post("/v1/requests/" + job + "/execute").status_code == 409
+    e.process.assert_called_once()

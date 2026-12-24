@@ -1,9 +1,14 @@
 """Narrow local tools. No client-provided host paths or system credentials."""
 
+import json
 import os
 import re
 import stat
+import subprocess
+import sys
 from pathlib import Path
+from subprocess import run as run_process
+from types import MappingProxyType
 
 from app.services.decisions import Control
 
@@ -88,6 +93,59 @@ def text_reader(folder):
     )
 
 
+# These recipes are part of the server installation. The client supplies no
+# executable, command line, environment, stdin, or working directory.
+COMMANDS = MappingProxyType(
+    {
+        "python.version": ("-I", "-S", "--version"),
+        "python.platform": ("-I", "-S", "-c", "import sys; print(sys.platform)"),
+    }
+)
+
+
+def command_tool():
+    executable = Path(sys.executable).absolute()
+
+    def run(name):
+        if name not in COMMANDS:
+            raise SourceError("PROCESS_DENIED")
+        env = {"SystemRoot": os.environ["SystemRoot"]} if os.name == "nt" else {}
+        try:
+            process = run_process(
+                [str(executable), *COMMANDS[name]],
+                cwd=executable.parent,
+                env=env,
+                shell=False,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                check=True,
+                timeout=4,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if len(process.stdout) > 1024:
+                raise SourceError("PROCESS_FAILED")
+            return {"text": process.stdout.decode("ascii").strip()}
+        except (OSError, subprocess.SubprocessError, UnicodeError):
+            raise SourceError("PROCESS_FAILED") from None
+
+    return Tool(
+        "process.run",
+        "Tanımlı komutu çalıştır",
+        Control(
+            "APPROVAL",
+            "PROCESS_REVIEW",
+            "Komutu çalıştırmak için ikinci bir kişinin onayı gerekli.",
+            75,
+            "HIGH",
+        ),
+        COMMANDS.__contains__,
+        run,
+        json.dumps(["process-v1", str(executable), dict(COMMANDS)], sort_keys=True),
+        options=tuple(COMMANDS),
+    )
+
+
 def local_tools(directory):
     fresh = not directory.exists()
     reader = text_reader(directory)
@@ -96,4 +154,4 @@ def local_tools(directory):
             sample.write(
                 "AgentGate deneme dosyası. Bu metni okumak için bir araç yetkisi verildi."
             )
-    return (reader,)
+    return reader, command_tool()
