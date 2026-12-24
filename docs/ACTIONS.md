@@ -1,4 +1,4 @@
-← [AgentGate](../README.md) · [Mimari](ARCHITECTURE.md) · [API](INTEGRATION.md)
+← [AgentGate](../README.md) · [Güvenlik duvarı](FIREWALL.md) · [Mimari](ARCHITECTURE.md) · [API](INTEGRATION.md)
 
 # Masaüstü ajanını bağlama
 
@@ -8,9 +8,9 @@ AgentGate yalnızca kendisine gelen istekleri çalıştırmadan önce denetler. 
 
 Windows'ta ilk kurulum için `Kurulum.bat`, ardından `AgentGate.bat` çalıştırın. Mevcut kurulumu güncellemeden önce [yedek alın](OPERATIONS.md). Başlangıçta veritabanı şeması güncellenir. Ajan dosyaları veritabanı yedeğine girmez.
 
-- Yeni kurulumda [panel](http://127.0.0.1:8765/) mağazasız açılır. Önceki çalışma alanı veya CSV varsa o kurulum seçilir. Yalnız Kıyı kuruluysa mevcut Kıyı hesabı kullanılır.
-- Terminalde **Ajanların dosya alanı** satırına bakın. Varsayılan dizin `.local/workspace.db.files` veya `.local/kiyi.db.files`. Klasör ilk kez oluşturulurken `ornek.txt` eklenir. İçine yalnızca ajanla paylaşılabilecek metinleri koyun. Klasör ve üst dizinlerini güvenilmeyen kullanıcıların değiştirmesine izin vermeyin.
-- Masaüstü araçları yerel başlatıcı ve dosya tabanlı SQLite ile açılır. Kapatmak için aynı PowerShell oturumunda `$env:AGENTGATE_DESKTOP="0"` ayarlayıp başlatıcıyı çalıştırın. Değişiklik için sunucuyu yeniden başlatın. Ödeme test ortamı ile Docker başlatıcısı bu araçları açmaz.
+- Yeni kurulumda [panel](http://127.0.0.1:8765/) güvenlik duvarı odaklı açılır. Önceki çalışma alanı veya CSV varsa o kurulum seçilir.
+- Terminalde **Ajanların dosya alanı** satırına bakın. Varsayılan dizin `.local/workspace.db.files`. Klasör ilk kez oluşturulurken `ornek.txt` eklenir. İçine yalnızca ajanla paylaşılabilecek metinleri koyun. Klasör ve üst dizinlerini güvenilmeyen kullanıcıların değiştirmesine izin vermeyin.
+- Masaüstü araçları yerel başlatıcı ve dosya tabanlı SQLite ile otomatik açılır. PostgreSQL veya Docker kurulumlarında dosya araçlarını açmak için `AGENTGATE_WORKSPACE_DIR` ortam değişkenini ayarlayın. Kapatmak için aynı PowerShell oturumunda `$env:AGENTGATE_DESKTOP="0"` ayarlayıp başlatıcıyı çalıştırın. Değişiklik için sunucuyu yeniden başlatın.
 
 ## 2. Tek bir kaynağa yetki verin
 

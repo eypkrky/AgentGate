@@ -1,59 +1,36 @@
 <p align="center">
-  <img src="assets/agentgate.svg" width="100%" alt="AgentGate · AI agent access control">
+  <img src="assets/agentgate.svg" width="100%" alt="AgentGate · AI agent firewall">
 </p>
 
 <p align="center">
   <a href="../README.md">Türkçe</a> &nbsp; · &nbsp;
   <a href="#quick-start">Quick&nbsp;start</a> &nbsp; · &nbsp;
+  <a href="FIREWALL.md">Firewall</a> &nbsp; · &nbsp;
   <a href="../app/product/gateway.py">Gateway</a> &nbsp; · &nbsp;
-  <a href="../examples/request_status.py">Python client</a> &nbsp; · &nbsp;
-  <a href="../examples/agentgate_mcp.py">MCP tool</a>
+  <a href="../examples/firewall_mcp.py">MCP Firewall</a>
 </p>
 
-**AgentGate** checks requests from connected agents before running a tool. It verifies ownership, scope, policy and recent activity. Agents can use the REST API or a local [MCP bridge](../examples/desktop_mcp.py). Tools used outside the gateway are beyond its control.
+**AgentGate** is a multi-layer **AI Agent Firewall** that inspects connected agent tool requests before execution. It enforces identity, scoped grants, quotas, declarative glob-based firewall rules, ingress/egress DLP (secret & PII scanning), prompt-injection detection with session taint tracking, and four-eyes human approval. Tools executed outside the gateway bypass these controls.
 
-The repository includes **Kıyı Kahve**, a small pickup store. You can create orders and follow the decisions made by the gateway on the same machine.
+## Firewall layers
 
-<table>
-  <tr><th width="50%"><a href="assets/home.png">Operations dashboard</a></th><th width="50%"><a href="assets/store.png">Kıyı Kahve storefront</a></th></tr>
-  <tr><td width="50%"><a href="assets/home.png"><img width="100%" alt="Dashboard with the results of 120 scripted requests" src="assets/home.png"></a></td><td width="50%"><a href="assets/store.png"><img width="100%" alt="Coffee catalogue with roast filters" src="assets/store.png"></a></td></tr>
-</table>
-
-## Desktop tools
-
-Run `AgentGate.bat` to open the local dashboard. Under **Araç yetkileri**, grant an agent permission to read, create or replace one UTF-8 file (`files.read`, `files.create`, `files.update`) or run a predefined Python diagnostic (`process.run`). Each write and diagnostic requires independent approval. The reviewer can compare both versions before a replacement. Stale updates are rejected. An approved `files.delete` request moves a file to [quarantine](assets/quarantine.png). Only an administrator can restore the original name. Restoration refuses name conflicts and revokes previous grants to that file. [Setup and permission guide](ACTIONS.md) · [Review screenshot](assets/file-review.png)
-
-Open **Sürüm geçmişi** as a local administrator to [compare versions](assets/versions.png). AgentGate archives completed writes and the original bytes before the first edit. Rolling back adds a new revision and closes outstanding grants and requests for that filename. Back up the database and the entire workspace together. The hidden `.versions` directory holds plaintext copies and has no automatic retention limit.
-
-## Order example
-
-The only order tool is `orders.get_status`. The model can suggest that tool, ask for clarification or indicate that a request is unsupported. It cannot supply a different order ID, initiate a refund or retrieve a customer list.
-
-| Decision | Effect | Count |
-|---|---|---:|
-| **ALLOW** | Read the assigned order’s status. | 4 |
-| **MONITOR** | Read the status and raise a review alert. | 8 |
-| **APPROVAL** | Wait for another user to approve. Recheck permissions before execution. | 68 |
-| **BLOCK** | Stop before calling the order source. | 40 |
-
-The [local drill](../checks/pilot.py) uses four test accounts, 20 sessions and 16 orders. All 40 out-of-scope requests were blocked. The drill uses the structured form and scripted reviews. It does not measure language model accuracy or real-world fraud detection.
+- **Declarative Policy Engine** (`app/product/firewall.py`): glob rules (`ALLOW` / `MONITOR` / `APPROVAL` / `BLOCK`) that can only escalate mandatory controls. Sensitive paths (`.env`, `*.pem`, `*.key`, `*id_rsa*`, `*credentials*`, `*secret*`, `.git/*`, `*.db`) are blocked by built-in guardrails.
+- **DLP Secret & PII Scanner** (`app/product/inspector.py`): detects and blocks/redacts AWS, OpenAI, Anthropic, GitHub, Slack, Google, Stripe, JWT, PEM private keys, Luhn-valid credit cards, TCKN, and TR IBANs without ever logging raw values.
+- **Prompt Injection & Session Taint** (`app/product/inspector.py`): marks sessions reading untrusted data as `UNTRUSTED` (escalating writes/exec/egress to `APPROVAL`) and injection-flagged reads as `INJECTION_SUSPECT` (blocking risky actions until cleared by an administrator).
+- **MCP Proxy & Credential Broker** (`app/product/mcp_proxy.py`): exposes operator-configured upstream MCP tools under `mcp_<server>.<tool>` while keeping API tokens strictly server-side.
+- **Desktop & Dynamic Multi-Grant MCP**: single-grant (`examples/desktop_mcp.py`) and dynamic multi-grant (`examples/firewall_mcp.py`) stdio adapters.
 
 ## Quick start
 
-To try the included store, from the repository root on Windows with Python 3.11 installed, run the following in PowerShell.
+From the repository root on Windows with Python 3.11:
 
 ```powershell
 .\Kurulum.bat
-.\Magaza.bat
+.\AgentGate.bat
 ```
 
-1. Create the initial administrator account and keep the terminal open. The password prompt hides your input.
-2. Place an order in the [store](http://127.0.0.1:8765/shop/). Keep the tracking code private.
-3. Sign in to the [dashboard](http://127.0.0.1:8765/). Use **Kullanıcılar** to invite a support user, **Ajanlar** to link an agent and **Mağaza → Destek ata** to assign the order.
-4. Open a private browser window, activate the invitation and sign in. Leave the command blank and click **Durumu doğrula** to check the order without a model.
+Run `.\AgentGate-Kontrol.bat` for the automated test suite or `.\Pilot-Kontrol.bat` for the 120-request CSV pilot and backup/restore drill.
 
-For Turkish prompts, configure a compatible local model server. The default endpoint is `http://127.0.0.1:8080/v1`. Weights are not included. Run `.\AgentGate-Kontrol.bat` for the full suite or `.\Pilot-Kontrol.bat` for the local drill.
+For PostgreSQL or Docker deployments, set `AGENTGATE_WORKSPACE_DIR` to enable workspace file tools and `AGENTGATE_TZ` to configure reporting timezone (defaults to `UTC+03:00`).
 
-**Scope** · The 0.5 development branch is intended for controlled local use. The store records payment at pickup. A separate iyzico sandbox requires test credentials and an HTTPS callback. Live card collection is unavailable. Keep the local store off the public internet.
-
-The UI and detailed guides are in Turkish. See the [screen tour](TOUR.md), [architecture](ARCHITECTURE.md), [integration guide](INTEGRATION.md) and [verification notes](VERIFICATION.md).
+See [FIREWALL.md](FIREWALL.md), [ARCHITECTURE.md](ARCHITECTURE.md), [ACTIONS.md](ACTIONS.md), [INTEGRATION.md](INTEGRATION.md), and [VERIFICATION.md](VERIFICATION.md) for details (Turkish).

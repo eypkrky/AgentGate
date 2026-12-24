@@ -1,18 +1,16 @@
 # Kurulum ve yapılandırma
 
-AgentGate bağlı ajanların erişimini işlem öncesinde denetler. [Masaüstü rehberi](ACTIONS.md) dosya, tanılama komutu ve harici ajan bağlantısını açıklar. Kıyı Kahve isteğe bağlı sipariş, stok ve dükkândan teslim örneğidir.
+AgentGate bağlı ajanların erişimini işlem öncesinde denetler. [Güvenlik duvarı rehberi](FIREWALL.md) kuralları, DLP, taint takibini ve MCP proxy ayarlarını; [masaüstü rehberi](ACTIONS.md) dosya ve tanılama aracı yetkilerini açıklar.
 
 **Kullanım sınırı** · İlk sürüm kontrollü yerel doğrulamaya hazır. Gerçek veriye geçiş için işletme yetkisi, veri işleme gerekçesi, kaynak hesaplarının kapsamı ve işletim kontrolleri doğrulanmalı. Ajanlara siparişi değiştirme, para transferi, finansal dışa aktarma veya müşteri listesi erişimi verilmez.
 
 ## Windows’ta başlatma
 
-**Yerel paneli `AgentGate.bat` ile aç.** Kıyı Kahve için `Magaza.bat` kullan. [Mağaza](http://127.0.0.1:8765/shop/) ve [yönetim](http://127.0.0.1:8765/) birlikte çalışır. [İlk siparişten teslimata kadar ayrıntılı kılavuz](KIYI.md) ajan atama ve onay adımlarını da açıklar.
+**Yerel paneli `AgentGate.bat` ile aç.**
 
-**Hesapsız prova** için `Odeme-Kontrol.bat` imzalı örnek ödeme yanıtlarını sınar. `Pilot-Kontrol.bat` dört destek hesabıyla 120 isteği, stok ve yedek geri dönüşünü denetler. İkisi de geçici dosyalar kullanır.
+**Hesapsız prova** için `Pilot-Kontrol.bat` geçici CSV kaynağıyla dört destek hesabı, 120 istek, 40 engel ve yedek geri dönüşünü denetler.
 
-**iyzico test hesabı** için ayrı `Iyzico-Test.bat` başlatıcısı bulunur. [Test mağazası kılavuzunu](IYZICO.md) izle. Test mağazası ayrı yönetici ve stok ile çalışır. Gerçek kart kullanma.
-
-`AgentGate.bat` yönetimi açar. Eski `.local/workspace.db` veya CSV varsa önceki kurulum tercih edilir. Kıyı'yı her zaman `Magaza.bat` ile seçebilirsin. Aynı anda yalnız bir yerel kurulum çalışır.
+`AgentGate.bat` yönetimi açar. Aynı anda yalnız bir yerel kurulum çalışır.
 
 Başka bir bilgisayarda Python 3.11 ile önce `Kurulum.bat` çalıştır. İsteğe bağlı bileşenler olmadan temel kurulum için alternatif komutlar aşağıdadır.
 
@@ -25,14 +23,13 @@ py -3.11 -m venv .venv
 
 İlk açılışta bir yönetici adı ve en az 12 karakterlik bir parola belirle. Ad için küçük İngilizce harf ve rakam kullan. Parola yazılırken ekranda görünmez. Tarayıcı kendiliğinden açılmazsa [yerel paneli aç](http://127.0.0.1:8765/). Adresi tam bu şekilde kullan. Terminali açık tut. Çıkarken Ctrl+C ile kapat.
 
-- Kıyı kayıtları `.local/kiyi.db`, önceki yerel çalışma alanı `.local/workspace.db` içinde kalır. Başka uygulamaların kullandığı `agentgate.db` ve eski test verileri içeri alınmaz.
+- Yerel çalışma alanı kayıtları `.local/workspace.db` içinde tutulur.
 - `AgentGate-Kontrol.bat` otomatik testleri çalıştırır. Testler geçici veritabanı kullanır.
-- Önceki `Final-Demo.bat` ve `app.main` eski örnek uygulamaya aittir. Ayrıntılar [eski sürüm notlarında](LEGACY.md). Gerçek işletme için yalnızca `app.product` yollarını kullan.
 - Yerel çalışma alanı sıradan HTTP ile yalnızca bu cihazda açılır. Başka cihazlara port yönlendirmesi yapma.
 
 ## İlk sorgu
 
-Kıyı için önce mağazada bir sipariş ver. Sipariş numarasını **Mağaza → Destek ata** ile bağla. Diğer veri kaynakları için Atamalar ekranından gerçek kaydı seç.
+Veri kaynağı için Atamalar ekranından gerçek kaydı seçin.
 
 1. Yönetici olarak **Kullanıcılar** ekranından bir destek hesabı aç. Tek kullanımlık daveti güvenli yolla ilgili kişiye ver. Kod 30 dakika geçerlidir. Parola belirlenmediyse aynı ad ve rolle yeni kod oluşturulabilir.
 2. **Ajanlar** bölümünden destek hesabını sahip seç. Ardından **Atamalar** bölümünden o kullanıcıya belirli bir sipariş ve süre ata. Bu kayıt gerçek iş ilişkisini doğrulayan sorumlu kişi tarafından oluşturulmalıdır.
@@ -42,7 +39,7 @@ Kıyı için önce mağazada bir sipariş ver. Sipariş numarasını **Mağaza �
 
 ## Kaynak seçenekleri
 
-Yerleşik mağazanın özel kodu `kiyi`. Bu kodu harici CSV veya WooCommerce ile aynı kurulumda kullanma.
+Kurulum kimliği (`AGENTGATE_STORE`) her işletme için ayrı seçilmeli ve aynı kurulumda değiştirilmemelidir.
 
 ### Yerel CSV
 
@@ -93,8 +90,7 @@ Bekleyen işlem beş dakika geçerlidir. Yönetici, işlem ayrıntısından beli
 
 ## Geliştirici ve işletim belgeleri
 
-- [0.4 test ödemesi ve veri sınırları](IYZICO.md)
-- [0.2 sürüm notları, yükseltme ve veri envanteri](RELEASE-0.2.md)
+- [Güvenlik duvarı, DLP, Taint ve MCP Proxy](FIREWALL.md)
 - [Yönetim, Docker, PostgreSQL, OIDC ve kurtarma](OPERATIONS.md)
 - [Harici ajan entegrasyonu ve testler](INTEGRATION.md)
 - [Doğrulama ve sınırlamalar](VERIFICATION.md)

@@ -72,20 +72,20 @@ Model karşılaştırması, uyarı almayan işlerden de örnek seçilerek sürd�
 
 ```powershell
 $env:AGENTGATE_MODELS = '{"ikinci":{"url":"http://127.0.0.1:8181/v1","name":"yerel-model"}}'
-.\Magaza.bat
+.\AgentGate.bat
 ```
 
 Buradaki ikinci adres ve model adı örnektir. Gerçek sunucunun yapılandırmasını gir. Model, uyumlu sohbet ve yapılandırılmış çıktı API'si sunmalı. Boş ad için modeller listesindeki ilk kayıt kullanılır. Seçim, `POST /v1/requests` içinde `profile` olarak görevle birlikte iletilir. İstemci sunucu adresi belirleyemez. Dış adresler yalnız HTTPS ve `AGENTGATE_REMOTE_MODEL=allowed` ile kullanılabilir. Bu izin verilmeden model trafiğini kuruluş dışına yönlendirme.
 
-## Mağaza ve analiz uçları
+## Güvenlik duvarı ve analiz uçları
 
 | Uç | Yetki ve işlev |
 |---|---|
-| `GET /v1/shop/catalog` ve `/availability` | Kıyı kataloğu ve satış durumu |
-| `POST /v1/shop/order`, `/track`, `/cancel` | Yalnız Kıyı. Sepet ve takip kodu gövdede gönderilir |
-| `POST /v1/shop/iyzico/callback`, `/iyzico/check` | Yalnız [iyzico test mağazası](IYZICO.md). Form dönüşü veya takip koduyla sunucudan doğrulama |
-| `GET /v1/shop/manage` | Yönetici sipariş ve ürün özeti |
-| `POST /v1/shop/orders/{id}`, `/products/{id}`, `/availability` | Yönetici durum, ürün ve satış işlemleri |
+| `GET /v1/firewall/rules`, `POST /v1/firewall/rules` | Güvenlik duvarı kuralları (yönetici yazar, denetçiler okur) |
+| `POST /v1/firewall/rules/{id}/toggle`, `/delete` | Kural etkinleştirme ve silme |
+| `POST /v1/firewall/evaluate` | Araç çalıştırmadan kural, DLP ve injection simülasyonu |
+| `GET /v1/firewall/taints`, `POST /v1/firewall/taints/{session}/clear` | Kirli oturum listeleme ve yönetici temizleme |
+| `GET /v1/agent/grants` | Delegasyonlu ajanın etkin araç yetkileri |
 | `GET /v1/insights/activity` | Yönetici, inceleme veya denetim. Zaman, çalışan ve ajan filtreleri |
 | `GET /v1/insights/alerts`, `POST /v1/insights/ack` | Kişiye özel bildirim okuma durumu |
 | `GET /v1/insights/reports`, `/download` | Son günlük özetler ve JSON çıktısı |

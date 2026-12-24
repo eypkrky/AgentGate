@@ -1,83 +1,74 @@
 <p align="center">
-  <img src="docs/assets/agentgate.svg" width="100%" alt="AgentGate · Yapay zekâ ajanları için erişim denetimi">
+  <img src="docs/assets/agentgate.svg" width="100%" alt="AgentGate · Yapay zekâ ajanları için güvenlik duvarı">
 </p>
 
 <p align="center">
   <a href="#hızlı-başlangıç"><strong>Hızlı&nbsp;başlangıç</strong></a> &nbsp; · &nbsp;
+  <a href="docs/FIREWALL.md">Güvenlik&nbsp;duvarı</a> &nbsp; · &nbsp;
   <a href="docs/ACTIONS.md">Masaüstü&nbsp;ajanları</a> &nbsp; · &nbsp;
   <a href="docs/ARCHITECTURE.md">Mimari</a> &nbsp; · &nbsp;
   <a href="docs/INTEGRATION.md">API&nbsp;ve&nbsp;MCP</a> &nbsp; · &nbsp;
   <a href="docs/README.en.md">English</a>
 </p>
 
-**AgentGate**, bağlı ajanların araç isteklerini çalıştırmadan önce denetler. Sunucu işlemden önce kimliği, hedefi, süreyi ve kotayı kontrol eder. Dosya oluşturma, değiştirme ve karantinaya taşıma işlemleri ayrı bir kişinin onayını gerektirir.
+**AgentGate**, yapay zekâ ajanlarının araç isteklerini çalıştırmadan önce denetleyen çok katmanlı bir **AI Güvenlik Duvarıdır**. Sunucu her işlemden önce kimliği, yetki kapsamını, kotayı, deklaratif güvenlik duvarı kurallarını, DLP (sır/PII) taramasını ve prompt injection / oturum taint durumunu kontrol eder. Dosya oluşturma, değiştirme, karantinaya taşıma ve riskli dış çağrılar ayrı bir kişinin onayını gerektirir.
 
-İstekler [REST API veya MCP](docs/ACTIONS.md) üzerinden gelir. AgentGate dışında doğrudan dosyalara, terminale veya başka araçlara erişen uygulamalar bu denetimin dışında kalır. [Kıyı Kahve](docs/KIYI.md) aynı karar motorunu kullanan örnek mağazadır.
+İstekler [REST API veya MCP](docs/FIREWALL.md) üzerinden gelir. AgentGate dışında doğrudan dosyalara, terminale veya başka araçlara erişen uygulamalar bu denetimin dışında kalır.
 
-<table>
-  <tr><th width="50%"><a href="docs/assets/file-review.png">Dosya değişikliği onayı</a></th><th width="50%"><a href="docs/TOUR.md">Kararlar ve geçmiş</a></th></tr>
-  <tr><td width="50%"><a href="docs/assets/file-review.png"><img width="100%" alt="İnceleme ekranında mevcut metin ve önerilen yeni metin" src="docs/assets/file-review.png"></a></td><td width="50%"><a href="docs/assets/home.png"><img width="100%" alt="120 test isteğinin sonuçları ve son işlemler" src="docs/assets/home.png"></a></td></tr>
-</table>
+## Güvenlik duvarı katmanları
 
-## Hangi işlemler hazır?
+| Katman | Ne sağlar? |
+|---|---|
+| **Deklaratif kurallar** | Glob desenleriyle `ALLOW` / `MONITOR` / `APPROVAL` / `BLOCK` (yalnızca yükseltir, asla gevşetmez). `.env`, `*.pem`, `*.key`, `*id_rsa*`, `*secret*` yolları varsayılan olarak engellenir. |
+| **DLP (Sır & PII tarama)** | Giriş ve çıkışta AWS, OpenAI, Anthropic, GitHub, Slack, Google, Stripe, JWT, PEM özel anahtar, Luhn kredi kartı, TCKN ve TR IBAN taraması; maskeleme veya engelleme. Ham sırlar günlüğe yazılmaz. |
+| **Prompt injection & Taint** | Güvenilmeyen içerik okuyan oturumlar işaretlenir; şüpheli yönlendirme tespitinde yazma, komut ve dışa veri gönderimi otomatik engellenir. |
+| **MCP Proxy & Credential Broker** | Harici MCP sunucularını (`AGENTGATE_UPSTREAMS`) araya girerek korur. API anahtarları yalnızca sunucuda tutulur; ajan asla görmez. |
+| **4-Eyes onay & Sürüm kontrolü** | Dosya yazma/güncelleme/karantina ve riskli proxy eylemleri bağımsız inceleme gerektirir; sürüm geri alma ve karantinadan geri yükleme sonrası eski ajan yetkileri kapanır. |
+
+## Hangi yerel araçlar hazır?
 
 | Araç | Sunucunun izin verdiği hedef | En düşük denetim |
 |---|---|---|
-| `files.read` | Ayrılmış klasörde tek bir UTF-8 metni | İzleme |
+| `files.read` | Ayrılmış klasörde tek bir UTF-8 metni (DLP + taint etkin) | İzleme |
 | `files.create` | Henüz bulunmayan bir metin dosyası | Ayrı kişi onayı |
 | `files.update` | Onaya sunulan sürümü korunmuş bir metin dosyası | Ayrı kişi onayı |
 | `files.delete` | İncelenen dosya sürümünü karantinaya taşıma | Ayrı kişi onayı |
 | `process.run` | Python sürümü veya işletim sistemi türü | Ayrı kişi onayı |
-| `orders.get_status` | Çalışana atanmış bir sipariş | Yetki kontrolü |
-
-[Dosya yazma denemesi](docs/ACTIONS.md#dosya-yazma-denemesi) için her araca ayrı yetki verin. Hedefi yönetici belirler. Ajan yazılacak metni önerebilir. [Karantinaya alınan dosyaları](docs/ACTIONS.md#karantina-ve-geri-yükleme) yalnızca yönetici geri yükleyebilir. Kayıtsız araçlar ve tanımsız parametreler engellenir. [Yeni araç ekleme](docs/ACTIONS.md#yeni-araç-ekleme) sunucu tarafında yapılır.
-
-Yönetici [Sürüm geçmişi](docs/ACTIONS.md#sürüm-geçmişi-ve-geri-alma) ekranında güncel metni eski bir kopyayla karşılaştırıp önceki içeriğe dönebilir. Geri alma yeni bir sürüm oluşturur ve o dosyaya verilmiş eski ajan yetkilerini kapatır. [Karşılaştırma ekranını görün](docs/assets/versions.png).
-
-### Örnek karar dağılımı · Kıyı Kahve
-
-| Karar | Sunucunun yaptığı işlem | Adet |
-|---|---|---:|
-| 🟢&nbsp;**ALLOW** | Atanan siparişin durumunu okur. | 4 |
-| 🟡&nbsp;**MONITOR** | Sorguyu çalıştırır ve inceleme için uyarı oluşturur. | 8 |
-| 🔵&nbsp;**APPROVAL** | İkinci bir kişinin onayını bekler. Çalıştırmadan önce yetkiyi tekrar kontrol eder. | 68 |
-| 🔴&nbsp;**BLOCK** | Sipariş kaynağına gitmeden isteği durdurur. | 40 |
-
-[120 istekli otomatik provada](docs/VERIFICATION.md) dört test hesabı 16 sipariş üzerinde çalıştı. Başka bir çalışana atanmış siparişlere yönelik 40 isteğin tamamı engellendi. Bu sayılar yalnızca bu senaryoyu gösterir.
+| `orders.get_status` | Çalışana atanmış bir sipariş (CSV / WooCommerce) | Yetki kontrolü |
+| `mcp_<sunucu>.<araç>` | Operatörün `AGENTGATE_UPSTREAMS` ile tanımladığı proxy araçları | Sunucu ayarına göre |
 
 ## Hızlı başlangıç
 
-Windows, Python 3.11 ve ilk kurulum için internet bağlantısı gerekir. Projeyi indirdikten sonra PowerShell’de proje klasörünü açın.
+Windows, Python 3.11 ve ilk kurulum için internet bağlantısı gerekir. PowerShell’de proje klasörünü açın:
 
 ```powershell
 .\Kurulum.bat
 .\AgentGate.bat
 ```
 
-1. İlk açılışta bir yönetici hesabı oluşturun. Parola yazarken terminalde görünmez. Sunucu çalışırken terminali açık bırakın.
-2. [Yönetim panelinde](http://127.0.0.1:8765/) **Kullanıcılar** bölümünden bir destek çalışanı davet edin. Ayrı bir tarayıcı oturumunda daveti etkinleştirin.
-3. Yönetici olarak **Ajanlar** bölümünde çalışanı bir ajana bağlayın. **Araç yetkileri → Metin dosyasını oku → Yetki ver** yoluyla `ornek.txt` dosyasını seçin.
-4. Çalışan hesabında **Araç yetkileri → Çalıştır** düğmesine basın. Yönetici olarak yetkiyi geri alın. Çalışanın panelini yenileyince yetkinin kaldırıldığını görebilirsiniz.
+1. İlk açılışta bir yönetici hesabı oluşturun (en az 12 karakterli parola).
+2. [Yönetim panelinde](http://127.0.0.1:8765/) **Güvenlik duvarı** sekmesinden özel kurallarınızı ve canlı DLP/injection simülatörünü deneyin.
+3. **Kullanıcılar** bölümünden bir destek çalışanı (ve gerekirse onay sorumlusu) davet edin.
+4. **Ajanlar** bölümünde çalışanı bir ajana bağlayın ve **Araç yetkileri** üzerinden dosya/komut/proxy yetkisi verin.
+5. Harici MCP istemcileri için [tek atamalı `desktop_mcp`](examples/desktop_mcp.py) veya [çoklu yetkili `firewall_mcp`](examples/firewall_mcp.py) kullanın.
 
-Panelden deneme için model gerekmez. [Masaüstü ajanını bağlamak](docs/ACTIONS.md) için MCP veya API kullanın. Türkçe sipariş komutları için [yerel model ayarlarını](docs/SETUP.md#model) yapın. Mağazayı doğrudan açmak için `Magaza.bat` kullanın. Sunucuyu `Ctrl+C` ile durdurabilirsiniz.
+PostgreSQL veya Docker kurulumlarında yerel dosya araçlarını açmak için `AGENTGATE_WORKSPACE_DIR` ortam değişkenini ayarlayın. Rapor saat dilimi `AGENTGATE_TZ` ile yapılandırılabilir (varsayılan `UTC+03:00`).
 
-## Deneyin
+## Doğrulama komutları
 
 | Komut | Ne yapar? |
 |---|---|
-| `.\Pilot-Kontrol.bat` | Geçici mağazada 120 isteği çalıştırır, yedekten geri yükleme ve eski oturumları kontrol eder. |
-| `.\Odeme-Kontrol.bat` | Ödeme imzası, tutar, zaman aşımı ve stok kontrollerini çevrimdışı sınar. |
-| `.\AgentGate-Kontrol.bat` | Otomatik test paketini çalıştırır. |
-
-**Kullanım kapsamı · 0.5 geliştirme dalı** &nbsp; Masaüstü araçları yerel SQLite kurulumunda açılır. [iyzico sandbox](docs/IYZICO.md) ayrı bir test mağazası kullanır. Canlı kart tahsilatı yoktur. Bu sürüm kontrollü yerel kullanım içindir. Mağazayı doğrudan internete açmayın.
+| `.\AgentGate-Kontrol.bat` | Tüm otomatik test paketini çalıştırır (güvenlik, duvar kuralları, DLP/taint, MCP proxy, dosya/sürüm/karantina). |
+| `.\Pilot-Kontrol.bat` | Geçici CSV kaynağıyla 120 istek, 40 engel ve yedekten geri dönüş provasını çalıştırır. |
 
 ## Belgeler
 
 | Konu | Kılavuz |
 |---|---|
-| Kurulum | [Windows, Gemma ve veri kaynakları](docs/SETUP.md) · [Mağaza yönetimi](docs/KIYI.md) |
-| Geliştirme | [İstek akışı ve kod haritası](docs/ARCHITECTURE.md) · [Python istemcisi ve MCP](docs/INTEGRATION.md) |
-| İşletim | [PostgreSQL, Docker, OIDC ve yedekleme](docs/OPERATIONS.md) · [Test ödemeleri](docs/IYZICO.md) |
-| Doğrulama | [Test sonuçları ve sınırları](docs/VERIFICATION.md) · [GitHub Actions](https://github.com/eypkrky/AgentGate/actions/workflows/verify.yml) · [Katkı rehberi](CONTRIBUTING.md) |
+| Güvenlik duvarı | [Kurallar, DLP, Taint ve MCP Proxy](docs/FIREWALL.md) |
+| Kurulum | [Windows, Gemma ve veri kaynakları](docs/SETUP.md) |
+| Geliştirme | [İstek akışı ve kod haritası](docs/ARCHITECTURE.md) · [Masaüstü ajanları](docs/ACTIONS.md) · [Python istemcisi ve MCP](docs/INTEGRATION.md) |
+| İşletim | [PostgreSQL, Docker, OIDC ve yedekleme](docs/OPERATIONS.md) |
+| Doğrulama | [Test sonuçları ve sınırları](docs/VERIFICATION.md) · [Katkı rehberi](CONTRIBUTING.md) |
 
-<sub>Güncel uygulama <a href="app/product/">app/product</a> altında. <a href="docs/LEGACY.md">Önceki demo</a> ayrı bir giriş noktası kullanır.</sub>
+<sub>Sürüm: 0.6 geliştirme dalı · Uygulama çekirdeği <a href="app/product/">app/product</a> altında.</sub>

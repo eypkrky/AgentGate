@@ -1,6 +1,6 @@
 # AgentGate’e katkı
 
-Güncel uygulama [app/product](app/product/) altında. [Önceki demo](docs/LEGACY.md) farklı giriş noktaları ve geçici veri kullanır. İlk değişiklikten önce [istek akışını](docs/ARCHITECTURE.md) ve dokunacağınız modülün testlerini okuyun.
+Güncel uygulama [app/product](app/product/) altında. İlk değişiklikten önce [istek akışını](docs/ARCHITECTURE.md), [güvenlik duvarı tasarımını](docs/FIREWALL.md) ve dokunacağınız modülün testlerini okuyun.
 
 ## Yerelde çalışın
 
@@ -9,7 +9,7 @@ Windows ve Python 3.11 ile proje kökünde `.\Kurulum.bat` dosyasını çalışt
 | Değişiklik alanı | İlgili kontroller |
 |---|---|
 | Erişim, kota ve onay | [test_workspace.py](tests/test_workspace.py) · [test_identity_flow.py](tests/test_identity_flow.py) |
-| Sipariş, stok ve ödeme | [test_shop.py](tests/test_shop.py) · [test_payments.py](tests/test_payments.py) |
+| Güvenlik duvarı, DLP ve MCP proxy | [test_firewall_policy.py](tests/test_firewall_policy.py) · [test_inspector_dlp_taint.py](tests/test_inspector_dlp_taint.py) · [test_mcp_proxy.py](tests/test_mcp_proxy.py) · [test_security_hardening.py](tests/test_security_hardening.py) |
 | Analiz ve model değerlendirme | [test_insights.py](tests/test_insights.py) · [test_experiment.py](tests/test_experiment.py) |
 | Tarayıcı arayüzü | Koyu ve açık tema, dar ekran ve klavye ile ilgili adımları deneyin. |
 

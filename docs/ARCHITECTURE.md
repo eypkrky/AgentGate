@@ -2,7 +2,7 @@
 
 # Bir ajan isteğinin yaşam döngüsü
 
-Her kurulum kendi kullanıcılarını, ajanlarını ve politikalarını yönetir. Ajan, araç adı ve atama kimliği sunar. Sunucu [araç kaydından](../app/product/tools.py) çalıştırıcıyı, veritabanından yetkili hedefi seçer. [Masaüstü araçları](ACTIONS.md) ve Kıyı Kahve aynı karar akışını kullanır.
+Her kurulum kendi kullanıcılarını, ajanlarını, güvenlik duvarı kurallarını ve politikalarını yönetir. Ajan, araç adı ve atama kimliği sunar. Sunucu [araç kaydından](../app/product/tools.py) çalıştırıcıyı, veritabanından yetkili hedefi seçer. [Masaüstü araçları](ACTIONS.md), [MCP proxy](FIREWALL.md) ve sipariş sorgusu aynı güvenlik duvarı karar akışını kullanır.
 
 ```mermaid
 flowchart TD
@@ -77,14 +77,15 @@ Yeniden başlatmada [kurtarma kodu](../app/product/recovery.py) yarım kalan ger
 | Uygulama ve yerel kurulum | [main.py](../app/product/main.py) · [manage.py](../app/product/manage.py) |
 | Oturum, davet ve kurumsal kimlik | [auth.py](../app/product/auth.py) · [oidc.py](../app/product/oidc.py) |
 | Araç kaydı ve masaüstü | [proposals.py](../app/product/proposals.py) · [tools.py](../app/product/tools.py) · [desktop.py](../app/product/desktop.py) · [MCP bağlantısı](../examples/desktop_mcp.py) |
-| Karar, davranış ve onay | [gateway.py](../app/product/gateway.py) · [behavior.py](../app/product/behavior.py) · [decisions.py](../app/services/decisions.py) |
+| Güvenlik duvarı, DLP ve proxy | [firewall.py](../app/product/firewall.py) · [inspector.py](../app/product/inspector.py) · [mcp_proxy.py](../app/product/mcp_proxy.py) · [Çoklu yetkili MCP](../examples/firewall_mcp.py) |
+| Karar, davranış ve onay | [gateway.py](../app/product/gateway.py) · [behavior.py](../app/product/behavior.py) · [decisions.py](../app/product/decisions.py) |
 | Model ve harici istemci | [planner.py](../app/product/planner.py) · [Python örneği](../examples/request_status.py) · [MCP aracı](../examples/agentgate_mcp.py) |
-| Sipariş ve ödeme | [shop.py](../app/product/shop.py) · [source.py](../app/product/source.py) · [payments.py](../app/product/payments.py) |
+| Sipariş kaynağı | [source.py](../app/product/source.py) |
 | Kayıt ve kurtarma | [store.py](../app/product/store.py) · [şema geçişleri](../app/product/migrations/versions/) · [backup.py](../app/product/backup.py) |
-| Tarayıcı arayüzleri | [Yönetim](../app/product/web/) · [Mağaza](../app/product/storefront/) |
+| Tarayıcı arayüzü | [Yönetim paneli](../app/product/web/) |
 
 ## Verinin sınırı
 
-Sipariş kaynağı Kıyı Kahve, iki sütunlu CSV veya yapılandırılmış WooCommerce olabilir. Mağaza kendi siparişlerini, ürünlerini ve durum geçmişini saklar. AgentGate işlem geçmişinde karar, gerekçe ve olaylar görünür. Siparişin anlık durumunu yeniden görmek için yeni bir yetkili sorgu gerekir.
+Sipariş kaynağı iki sütunlu CSV veya yapılandırılmış WooCommerce olabilir. AgentGate işlem geçmişinde karar, gerekçe ve olaylar görünür. Siparişin anlık durumunu yeniden görmek için yeni bir yetkili sorgu gerekir.
 
 Bir işlem yarım kaldığında sunucu uzaktaki çağrıyı otomatik tekrarlamaz. Bilinmeyen sonuçları [işletim kılavuzuyla](OPERATIONS.md) inceleyin. Başka kanallardan doğrudan mağazaya bağlanabilen istemciler bu denetimin dışında kalır.

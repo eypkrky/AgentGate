@@ -6,9 +6,7 @@ Her işletme için ayrı veritabanı, ayrı sırlar ve ayrı kurulum kullan. Tes
 
 ## Yerel profil
 
-Kıyı mağazasına ait başlatıcı ve kullanıcı akışı [Kıyı kılavuzunda](KIYI.md) yer alır. Mağaza kurulumunda aşağıdaki yedek örneklerinde `workspace.db` yerine `kiyi.db` kullan. Geri yüklenmiş kopyayı denerken `$env:AGENTGATE_STORE="kiyi"` ile mağaza kodunu ayarla ve `AgentGate.bat` kullan. `Magaza.bat` her zaman asıl yerel mağaza dosyasını açar. Satış ve ajan sorguları geri yüklemede birlikte kapatılır.
-
-0.4 şema geçişi mevcut siparişleri teslimde ödeme olarak korur ve test işlemleri için ayrı tablo ekler. [iyzico test başlatıcısı](IYZICO.md) yalnızca yerel test dosyasını kullanır. Geri yükleme sırasında bekleyen test rezervasyonları kapatılır. Teslim veya ödeme isteği tekrarlanmaz.
+Yerel çalışma alanı veritabanı `.local/workspace.db` dosyasında tutulur. PostgreSQL veya Docker kurulumunda dosya araçlarını etkinleştirmek için `AGENTGATE_WORKSPACE_DIR` ortam değişkenini ayarlayın. Raporlama saat dilimi `AGENTGATE_TZ` ile değiştirilebilir (varsayılan `UTC+03:00`).
 
 İlk açılış ve veri kaynağı için [README](../README.md) dosyasını izle. Yetkili yönetici hesabını ilk başlatan kişi belirler. Bu yüzden kurulumu güvenilir Windows kullanıcı profili altında tamamla. Kullanıcı adı ve parola soru ekranı normaldir. Hesap oluşturulduktan sonra her açılışta yeniden sorulmamalı.
 
@@ -59,7 +57,7 @@ docker compose ps
 
 `checks.prepare_compose` mevcut sırların üzerine yazmaz. `.private/db_password` veritabanı kurulumu, `.private/runtime_password` kısıtlı uygulama hesabı içindir. İkisini ayrı koru. `.private/runtime.env` yalnızca çalışma ayarları ve gerekli sırlar içindir. Yönetici parolasını veya DB yönetici anahtarını buraya koyma. Yerel dosya bağlantısı için girdiyi `.private/source/orders.csv` olarak koyup `runtime.env` dosyasına `AGENTGATE_ORDERS_FILE=/srv/inputs/orders.csv` ekle. Docker Desktop dosya paylaşma izinlerini ve Linux üzerindeki kullanıcı eşlemesini ayrıca doğrula. Bir yetki hatasını dosyaları herkese okunur yaparak çözme.
 
-Kurulum komutu başlatılmadan önce aynı terminalde `AGENTGATE_STORE` ayarlanmalı. Kıyı için `$env:AGENTGATE_STORE="kiyi"` kullan. Var olan sunucuda yeni izinler ve `0010_file_versions` geçişine kadar tüm şema değişiklikleri için yedekten sonra web hizmetini durdurup kurulum rolüyle `docker compose run --rm setup migrate` çalıştır. `AGENTGATE_ORIGIN` ile `AGENTGATE_MODEL_URL` Compose tarafından ortamdan alınır. Konteynerde 127.0.0.1 yalnız o konteyneri ifade eder. Ayrı sunucudaki modele erişim için kurum ağı, HTTPS adresi, erişim kontrolü ve açık izin gerekir. Container çalışırken yerel başlatıcı aynı portu kullanamaz.
+Kurulum komutu başlatılmadan önce aynı terminalde `AGENTGATE_STORE` ayarlanmalı. Var olan sunucuda yeni izinler ve `0011_firewall` geçişine kadar tüm şema değişiklikleri için yedekten sonra web hizmetini durdurup kurulum rolüyle `docker compose run --rm setup migrate` çalıştır. `AGENTGATE_ORIGIN` ile `AGENTGATE_MODEL_URL` Compose tarafından ortamdan alınır. Konteynerde 127.0.0.1 yalnız o konteyneri ifade eder. Ayrı sunucudaki modele erişim için kurum ağı, HTTPS adresi, erişim kontrolü ve açık izin gerekir. Container çalışırken yerel başlatıcı aynı portu kullanamaz.
 
 Yükseltmeden önce yedek al. Test ortamında `docker compose run --rm setup migrate` ile şema geçişini dene. Çalışma hesabı denetim tablosunda yalnız okuma ve ekleme yapabilmeli. `docker compose stop` servisleri durdurur. Veri alanlarını silme. Çalışma rolü parolasının çevrilmesi veritabanı yöneticisinin kontrollü değişikliğini gerektirir.
 
