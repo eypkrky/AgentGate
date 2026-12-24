@@ -52,8 +52,18 @@ async function toolAction(action,id){
  }
  const g=state.grants.find(x=>x.id===id)
  if(!g)throw Error("Yetki bulunamadı. Listeyi yenileyin.")
- if(action==="grantInfo")return dialog("Araç yetkisi",'<strong>'+esc(g.tool)+'</strong> · '+esc(g.resource)+
-  '<p>Ajan kimliği <code class="toolRef">'+esc(g.agent)+'</code></p><p>Atama kimliği <code class="toolRef">'+esc(g.id)+'</code></p><small>Bitiş · '+fmt(g.expiry)+'</small>')
+ if(action==="grantInfo"){
+  const external=state.agents.some(a=>a.id===g.agent&&a.active&&a.external)
+  const delegation=state.user.role!=="support"?"":external?
+   '<p>Harici ajana yalnız bu işlem ve kaynak için erişim verin.</p>'+button("grantDelegate","Geçici erişim ver",id,""):
+   '<p>Harici bağlantı için yöneticinizin ajan anahtarı oluşturması gerekir.</p>'
+  return dialog("Araç yetkisi",'<strong>'+esc(g.tool)+'</strong> · '+esc(g.resource)+
+   '<p>Ajan kimliği <code class="toolRef">'+esc(g.agent)+'</code></p><p>Atama kimliği <code class="toolRef">'+esc(g.id)+'</code></p><small>Bitiş · '+fmt(g.expiry)+'</small>'+delegation)
+ }
+ if(action==="grantDelegate"){
+  const result=await api("agents/"+g.agent+"/delegate",{assignment:g.id})
+  return secretView("Geçici erişim",result.token,g.tool+" · "+g.resource+" · "+result.expires_in+" saniye geçerli. Çıkış yapınca sona erer.")
+ }
  if(action==="grantRemove"){
   if(!confirm("Bu yetki geri alınacak ve açık istekleri iptal edilecek. Devam edilsin mi?"))return
   await api("grants/"+id+"/revoke",{})

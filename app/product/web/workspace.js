@@ -136,7 +136,7 @@ function agents(){
     block("Ajan erişimi",table(["Ajan","Sahip","Durum","Bitiş","İşlem"],state.agents.map(a=>[esc(a.name),person(a.owner),
     pill(a.active?"SUCCESS":"BLOCKED",a.active?"Aktif":"Durduruldu"),fmt(a.expiry),
     admin?(a.active?button("suspend","Durdur",a.id,"danger")+button("rotate",a.external?"Anahtarı yenile":"API anahtarı",a.id):button("resume","Aç",a.id)):
-      (a.active&&a.external?button("delegate","5 dk yetki ver",a.id):"—")])))
+      (a.active&&a.external&&state.source!=="Kapalı"?button("delegate","Sipariş erişimi ver",a.id):"—")])))
 }
 function assignments(){
   return block("Sipariş ata",form("assign",'<div class="columns">'+field("Kullanıcı",owners("user"))+
@@ -319,7 +319,7 @@ async function act(action,id){
   }
   if(action==="delegate"){
     let result=await api("agents/"+id+"/delegate",{})
-    return secretView("Geçici erişim",result.token,"5 dakika geçerlidir. Çıkış yapınca yetki sona erer.")
+    return secretView("Geçici sipariş erişimi",result.token,result.expires_in+" saniye geçerli. Çıkış yapınca yetki sona erer.")
   }
   if(["suspend","resume","rotate","pause","disable","revoke"].includes(action)){
     const warning={rotate:"Önceki anahtar ve açık talepler iptal edilecek.",disable:"Hesap ve ajanları kapatılacak.",

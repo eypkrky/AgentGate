@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from app.core.security import hash_api_key
 
-from .store import Installation, Login, Policy, User, Worker, audit, lock, now
+from .store import Grant, Installation, Login, Policy, User, Worker, audit, lock, now
 
 router = APIRouter(prefix="/v1")
 hasher = PasswordHasher()
@@ -64,6 +64,7 @@ class Identity:
     role: str
     session: str
     agent: str | None
+    grant_id: str | None
 
 
 def identify(db, request, *, reserve=False):
@@ -107,7 +108,9 @@ def identify(db, request, *, reserve=False):
             or not secrets.compare_digest(worker.digest, hash_api_key(key))
         ):
             raise HTTPException(401, "Yetki devri geçersiz.")
-    return Identity(login.digest, user.id, user.role, login.session, login.agent)
+    return Identity(
+        login.digest, user.id, user.role, login.session, login.agent, login.grant_id
+    )
 
 
 def human(request: Request, db=Depends(session)):
@@ -210,9 +213,18 @@ def logout(response: Response, actor=Depends(human), db=Depends(session)):
     return {"logged_out": True}
 
 
+class Delegation(Body):
+    assignment: str | None = Field(default=None, pattern="^[a-f0-9]{32}$")
+
+
 @router.post("/agents/{worker_id}/delegate")
-def delegate(worker_id: str, actor=Depends(human), db=Depends(session)):
-    lock(db)
+def delegate(
+    worker_id: str,
+    data: Delegation | None = None,
+    actor=Depends(human),
+    db=Depends(session),
+):
+    config = lock(db)
     worker = db.get(Worker, worker_id)
     if (
         not worker
@@ -223,18 +235,36 @@ def delegate(worker_id: str, actor=Depends(human), db=Depends(session)):
         or actor.role != "support"
     ):
         raise HTTPException(403, "Ajan yetkilendirilemedi.")
+    grant_id = data.assignment if data else None
+    t = now()
+    parent = db.get(Login, actor.digest)
+    expiry = min(t + 300, worker.expiry, parent.expiry)
+    if grant_id:
+        grant = db.get(Grant, grant_id)
+        if (
+            not grant
+            or not grant.active
+            or grant.agent != worker_id
+            or grant.user != actor.user
+            or grant.store != config.store
+        ):
+            raise HTTPException(403, "Araç yetkisi geçersiz.")
+        expiry = min(expiry, grant.expiry)
+    if expiry <= t:
+        raise HTTPException(403, "Yetkinin süresi doldu.")
     token = secrets.token_urlsafe(32)
     db.add(
         Login(
             digest=hash_api_key(token),
             parent=actor.digest,
             user=actor.user,
-            method=db.get(Login, actor.digest).method,
+            method=parent.method,
             agent=worker.id,
-            expiry=now() + 300,
+            grant_id=grant_id,
+            expiry=expiry,
             session=actor.session,
         )
     )
-    audit(db, actor.user, "DELEGATED", worker_id)
+    audit(db, actor.user, "DELEGATED", worker_id, assignment=grant_id)
     db.commit()
-    return {"token": token, "expires_in": 300}
+    return {"token": token, "expires_in": expiry - t}

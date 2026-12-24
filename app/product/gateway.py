@@ -78,9 +78,21 @@ def summary(job):
     }
 
 
+def within_scope(actor, name, assignment):
+    if not actor.agent:
+        return True
+    if not actor.grant_id:
+        return name == ORDER_STATUS
+    return name != ORDER_STATUS and assignment == actor.grant_id
+
+
 def can_view(actor, job):
     return job and (
-        (actor.user == job.user and (not actor.agent or actor.agent == job.agent))
+        (
+            actor.user == job.user
+            and (not actor.agent or actor.agent == job.agent)
+            and within_scope(actor, tool_name(job), job.assignment)
+        )
         or actor.role in ("admin", "reviewer", "auditor")
     )
 
@@ -134,7 +146,7 @@ def recheck(db, request, job_id, expected):
     except HTTPException:
         finalize(db, job, "CANCELLED", "ACCESS_CHANGED")
         raise
-    if actor.user != job.user or (actor.agent and actor.agent != job.agent):
+    if actor.user != job.user or not can_view(actor, job):
         raise HTTPException(404, "İşlem bulunamadı.")
     assignment = db.get(
         Assignment if tool_name(job) == ORDER_STATUS else Grant, job.assignment
@@ -210,9 +222,10 @@ def submit(
     source = request.app.state.source
     config = lock(db, shared=True)
     actor = identify(db, request, reserve=True)
+    binding = Assignment if data.tool == ORDER_STATUS else Grant
     agent, assignment, policy, previous = db.query(
-        Worker, Assignment, Policy, Job
-    ).select_from(Worker).outerjoin(Assignment, Assignment.id == data.assignment).join(
+        Worker, binding, Policy, Job
+    ).select_from(Worker).outerjoin(binding, binding.id == data.assignment).join(
         Policy, Policy.version == config.policy
     ).outerjoin(
         Job, (Job.user == actor.user) & (Job.request_key == idempotency_key)
@@ -231,7 +244,7 @@ def submit(
         data.model_dump_json(exclude=excluded).encode()
     ).hexdigest()
     if previous:
-        if signature != previous.signature:
+        if not can_view(actor, previous) or signature != previous.signature:
             raise HTTPException(409, "Bu istek numarası farklı bir işte kullanıldı.")
         response.status_code = {
             "BLOCKED": 429 if previous.code == "RATE_LIMIT" else 403,
@@ -243,9 +256,8 @@ def submit(
         }.get(previous.stage, 200)
         return {**summary(previous), "replayed": True}
 
-    if data.tool != ORDER_STATUS:
-        assignment = db.get(Grant, data.assignment)
     allowed = authorized(db, source, config, actor, agent, assignment, agent.generation)
+    allowed = allowed and within_scope(actor, data.tool, data.assignment)
     if data.tool != ORDER_STATUS and data.task:
         allowed = False
     action = (

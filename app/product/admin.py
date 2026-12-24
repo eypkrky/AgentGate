@@ -230,6 +230,7 @@ def revoke_grant(grant_id: str, actor=Depends(admin), db=Depends(session)):
     if not grant:
         raise HTTPException(404, "Araç yetkisi bulunamadı.")
     grant.active = False
+    db.query(Login).filter_by(grant_id=grant.id).delete()
     cancel(db, actor, "GRANT_REVOKED", Job.assignment == grant.id)
     audit(db, actor.user, "GRANT_REVOKED", grant.id)
     db.commit()

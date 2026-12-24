@@ -70,6 +70,7 @@ class Login(Base):
     expiry = Column(Integer, nullable=False, index=True)
     agent = Column(ForeignKey("workers.id"))
     parent = Column(String, index=True)
+    grant_id = Column(String(32))
     method = Column(String, nullable=False, default="local")
 
 

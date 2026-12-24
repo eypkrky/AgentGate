@@ -274,3 +274,63 @@ def test_process_failure_does_not_expose_details(command):
     assert "private info" not in result.text
     assert e.staff.post("/v1/requests/" + job + "/execute").status_code == 409
     e.process.assert_called_once()
+
+
+def delegated(e, secret, assignment=None):
+    data = {"assignment": assignment} if assignment else {}
+    session = e.staff.post("/v1/agents/" + e.agent + "/delegate", json=data)
+    assert session.status_code == 200, session.text
+    assert 0 < session.json()["expires_in"] <= 300
+    client = e.browser()
+    client.headers["X-Agent-Key"] = secret
+    client.headers["Authorization"] = "Bearer " + session.json()["token"]
+    return client
+
+
+def test_delegation_is_bound_to_one_grant_and_session(desktop):
+    e = desktop
+    secret = e.admin.post("/v1/agents/" + e.agent + "/rotate").json()["key"]
+    g = grant(e)
+    other = grant(e, resource="other.txt")
+    reader = delegated(e, secret, g)
+    old = delegated(e, secret)
+    assert call(e, "files.read", g, client=old).status_code == 403
+    assert e.run(client=reader).status_code == 403
+    assert call(e, "files.read", other, client=reader).status_code == 403
+    key = secrets.token_hex(16)
+    result = call(e, "files.read", g, client=reader, key=key)
+    assert (
+        result.status_code == 200 and result.json()["result"]["text"] == "Çalışma notu"
+    )
+    assert reader.get("/v1/state").status_code == 403
+    path = "/v1/requests/" + result.json()["id"]
+    assert reader.get(path).status_code == 200
+    assert old.get(path).status_code == 404
+    assert call(e, "files.read", g, client=old, key=key).status_code == 409
+    assert e.admin.post("/v1/grants/" + g + "/revoke").status_code == 200
+    assert reader.get(path).status_code == 401
+    assert (
+        e.staff.post(
+            "/v1/agents/" + e.agent + "/delegate", json={"assignment": g}
+        ).status_code
+        == 403
+    )
+    assert e.run(client=old).status_code == 200
+    assert e.staff.post("/v1/logout").status_code == 200
+    assert e.run(client=old).status_code == 401
+
+
+def test_delegated_approval_never_crosses_tool_scope(command):
+    e = command
+    secret = e.admin.post("/v1/agents/" + e.agent + "/rotate").json()["key"]
+    external = delegated(e, secret, e.grant)
+    reader = delegated(e, secret, grant(e))
+    job = call(e, "process.run", e.grant, client=external).json()["id"]
+    assert review_as(external, job).status_code == 403
+    assert review_as(e.lead, job).status_code == 200
+    path = "/v1/requests/" + job + "/execute"
+    assert reader.post(path).status_code == 404
+    assert delegated(e, secret).post(path).status_code == 404
+    e.process.assert_not_called()
+    assert external.post(path).status_code == 200
+    e.process.assert_called_once()
