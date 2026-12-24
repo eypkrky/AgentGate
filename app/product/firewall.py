@@ -23,6 +23,10 @@ from .store import FirewallRule, Job, SessionTaint, audit, lock, now, uid
 
 router = APIRouter(prefix="/v1/firewall")
 
+MAX_RULES = 1000
+IMPORT_BYTES = 2_000_000
+EVALUATE_BYTES = 800_000
+
 SENSITIVE_PATTERNS: tuple[str, ...] = (
     "*.env",
     "*.env.*",
@@ -120,7 +124,11 @@ def evaluate_rules(
     rules = (
         db.query(FirewallRule)
         .filter(FirewallRule.enabled.is_(True))
-        .order_by(FirewallRule.priority.asc(), FirewallRule.created.asc(), FirewallRule.id.asc())
+        .order_by(
+            FirewallRule.priority.asc(),
+            FirewallRule.created.asc(),
+            FirewallRule.id.asc(),
+        )
         .all()
     )
     case_insensitive = os.name == "nt" and tool.startswith("files.")
@@ -227,14 +235,22 @@ def _supervisor(request: Request, db=Depends(session)):
     return actor
 
 
-@router.get("/rules")
-def list_rules(actor=Depends(_supervisor), db=Depends(session)):
-    rules = (
+def ordered_rules(db):
+    return (
         db.query(FirewallRule)
-        .order_by(FirewallRule.priority.asc(), FirewallRule.created.asc())
-        .limit(200)
+        .order_by(FirewallRule.priority, FirewallRule.created, FirewallRule.id)
         .all()
     )
+
+
+def check_capacity(count):
+    if count > MAX_RULES:
+        raise HTTPException(422, f"Toplam kural sayısı {MAX_RULES} sınırını aşamaz.")
+
+
+@router.get("/rules")
+def list_rules(actor=Depends(_supervisor), db=Depends(session)):
+    rules = ordered_rules(db)
     return {
         "rules": [rule_view(r) for r in rules],
         "guardrails": list(SENSITIVE_PATTERNS),
@@ -251,6 +267,7 @@ def create_rule(data: RuleInput, actor=Depends(admin), db=Depends(session)):
     lock(db)
     if db.query(FirewallRule.id).filter_by(name=data.name).first():
         raise HTTPException(409, "Bu isimde bir güvenlik duvarı kuralı zaten var.")
+    check_capacity(db.query(FirewallRule).count() + 1)
     t = now()
     rule = FirewallRule(
         id=uid(),
@@ -317,37 +334,23 @@ def delete_rule(rule_id: str, actor=Depends(admin), db=Depends(session)):
 
 
 class RuleBundleInput(Body):
-    schema_version: Literal["agentgate.firewall.v1"] = Field(
-        default="agentgate.firewall.v1", alias="schema"
-    )
+    schema_version: Literal["agentgate.firewall.v1"] = Field(alias="schema")
     mode: Literal["merge", "replace"] = "merge"
-    rules: list[RuleInput] = Field(max_length=100)
+    exported: int | None = Field(default=None, ge=0)
+    rules: list[RuleInput] = Field(min_length=1, max_length=MAX_RULES)
+
+
+def rule_spec(rule):
+    return {key: getattr(rule, key) for key in RuleInput.model_fields}
 
 
 @router.get("/export")
 def export_rules(actor=Depends(_supervisor), db=Depends(session)):
-    rules = (
-        db.query(FirewallRule)
-        .order_by(FirewallRule.priority.asc(), FirewallRule.created.asc())
-        .limit(200)
-        .all()
-    )
+    rules = ordered_rules(db)
     bundle = {
         "schema": "agentgate.firewall.v1",
         "exported": now(),
-        "rules": [
-            {
-                "name": r.name,
-                "priority": r.priority,
-                "enabled": r.enabled,
-                "tool_pattern": r.tool_pattern,
-                "resource_pattern": r.resource_pattern,
-                "tainted_only": r.tainted_only,
-                "action": r.action,
-                "dlp_mode": r.dlp_mode,
-            }
-            for r in rules
-        ],
+        "rules": [rule_spec(r) for r in rules],
     }
     return Response(
         content=json.dumps(bundle, ensure_ascii=False, indent=2),
@@ -378,6 +381,7 @@ def import_rules(data: RuleBundleInput, actor=Depends(admin), db=Depends(session
         existing: dict[str, FirewallRule] = {}
     else:
         existing = {r.name: r for r in db.query(FirewallRule).all()}
+    check_capacity(len(seen.union(existing)))
     imported_restrictive: list[str] = []
     for item in data.rules:
         rule = existing.get(item.name)
@@ -466,12 +470,7 @@ def dry_run(
 
 @router.get("/taints")
 def list_taints(actor=Depends(_supervisor), db=Depends(session)):
-    rows = (
-        db.query(SessionTaint)
-        .order_by(SessionTaint.updated.desc())
-        .limit(100)
-        .all()
-    )
+    rows = db.query(SessionTaint).order_by(SessionTaint.updated.desc()).limit(100).all()
     return {"items": [taint_summary(row) for row in rows]}
 
 

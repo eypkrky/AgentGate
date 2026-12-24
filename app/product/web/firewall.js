@@ -83,7 +83,7 @@ async function firewallAction(action,id){
   return dialog("Güvenlik duvarı kurallarını içe aktar",
    form("fwImportForm",
     field("Kip",select("mode",option("merge","Birleştir (aynı isimli kuralları güncelle)")+option("replace","Tümünü değiştir")))+
-    field("Kural paketi (JSON)",'<textarea name="bundle" rows="10" maxlength="100000" spellcheck="false" autocomplete="off" placeholder=\'{"schema":"agentgate.firewall.v1","rules":[...]}\' required></textarea>'),
+    field("Kural paketi (JSON)",'<textarea name="bundle" rows="10" maxlength="2000000" spellcheck="false" autocomplete="off" placeholder=\'{"schema":"agentgate.firewall.v1","rules":[...]}\' required></textarea>'),
     "Kuralları içe aktar"))
  }
  if(action==="fwToggle"){
@@ -124,7 +124,10 @@ async function firewallSubmit(formId,data){
  if(formId==="fwImportForm"){
   let parsed
   try{parsed=JSON.parse(data.bundle)}catch{throw Error("Geçerli bir JSON kural paketi girin.")}
-  const result=await api("firewall/import",{schema:parsed.schema||"agentgate.firewall.v1",mode:data.mode,rules:parsed.rules||[]})
+  if(parsed?.schema!=="agentgate.firewall.v1"||!Array.isArray(parsed.rules)||!parsed.rules.length)
+   throw Error("İşlem durduruldu. Geçerli şema ve en az bir kural gerekiyor.")
+  if(data.mode==="replace"&&!confirm("Mevcut "+state.fwRules.rules.length+" kuralın yerine paketteki "+parsed.rules.length+" kural konulacak. Devam edilsin mi?"))return
+  const result=await api("firewall/import",{...parsed,mode:data.mode})
   $("detail").close()
   await refresh()
   return toast(result.imported+" güvenlik duvarı kuralı içe aktarıldı.")

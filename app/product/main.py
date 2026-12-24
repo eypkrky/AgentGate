@@ -95,16 +95,14 @@ def create_app(sessions=None, source=None, plan=None, *, tools=()):
                     {"detail": "İstemci doğrulaması gerekli."}, status_code=403
                 )
             size = request.headers.get("content-length", "")
-            max_size = (
-                400000
-                if request.url.path == "/v1/requests"
-                else 200000
-                if request.url.path == "/v1/firewall/import"
-                else 8192
-            )
+            max_size = {
+                "/v1/requests": 400000,
+                "/v1/firewall/import": firewall.IMPORT_BYTES,
+                "/v1/firewall/evaluate": firewall.EVALUATE_BYTES,
+            }.get(request.url.path, 8192)
             if (
                 not size.isdecimal()
-                or len(size) > 6
+                or len(size) > 7
                 or int(size) > max_size
                 or request.headers.get("transfer-encoding")
             ):
