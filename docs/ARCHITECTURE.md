@@ -29,6 +29,8 @@ flowchart TD
 
 Betik yalnızca bir araç sıra numarası veya vazgeçme kararı döndürür. Python istemcisi seçimi ilk eşleşmeyle ve güncel yetkilerle karşılaştırır. Herhangi bir uyuşmazlıkta araç çağrısı yapılmaz. Sunucu yalnızca kendi aldığı istekleri kaydeder. Windows’un doğrudan reddettiği erişim denemeleri sunucuda işlem kaydı oluşturmaz.
 
+[Harici ajan](EXTERNAL_AGENTS.md) aynı karar ve onay yolunu kullanır. [Başlatıcı](../examples/windows_external.py) aynı profil altında önce güvenilen bir erişim denemesi yürütür, sonra tek dosyalık programı başlatır. İki süreç de ayrı ayrı doğrulanır. Dış program yalnızca görevde eşleşen kaynağa ait araç seçeneklerini görür. Harici program, araç sonucu ile yazılacak metne erişemez.
+
 ## Erişime kim karar veriyor?
 
 - **Destek çalışanı** atanmış araç ve kaynak için istek gönderir. Harici ajan ayrıca kendi anahtarını ve çalışan tarafından verilen kısa süreli yetkiyi sunar.

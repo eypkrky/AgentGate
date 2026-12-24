@@ -10,9 +10,9 @@ Eski demo ve Kıyı Kahve / iyzico katmanları çekirdekten tamamen kaldırılm�
 
 | Kontrol | Sonuç | Denenen kapsam |
 |---|---|---|
-| Yerel Python paketi | 159 test geçti | Windows, Python 3.11, geçici veritabanları (`test_workspace`, `test_actions`, `test_file_actions`, `test_quarantine`, `test_versions`, `test_insights`, `test_identity_flow`, `test_desktop_mcp`, `test_experiment`, `test_security_hardening`, `test_firewall_policy`, `test_inspector_dlp_taint`, `test_mcp_proxy`, `test_rule_history`, `test_rule_bundles`, `test_isolated_agent`, `test_windows_box`) |
+| Yerel Python paketi | 196 test geçti | Windows, Python 3.11, geçici veritabanları (`test_workspace`, `test_actions`, `test_file_actions`, `test_quarantine`, `test_versions`, `test_insights`, `test_identity_flow`, `test_desktop_mcp`, `test_experiment`, `test_security_hardening`, `test_firewall_policy`, `test_inspector_dlp_taint`, `test_mcp_proxy`, `test_rule_history`, `test_rule_bundles`, `test_isolated_agent`, `test_windows_box`, `test_external_agent`, `test_windows_external`) |
 | 120 istekli pilot provası | 120 istek, 40 engel | Geçici CSV kaynağı (`checks/pilot.py`). `4 ALLOW`, `8 MONITOR`, `68 APPROVAL`, `40 BLOCK`. Yedekten dönüş doğrulandı (`restore_verified: true`), eski oturum reddedildi (`old_session_rejected: true`). |
-| JavaScript sözdizimi | 7 dosya geçti | `workspace.js`, `actions.js`, `versions.js`, `insights.js`, `firewall.js`, `worker.cjs`, `agent.js` (`node --check`) |
+| JavaScript sözdizimi | 9 dosya geçti | `workspace.js`, `actions.js`, `versions.js`, `insights.js`, `firewall.js`, `worker.cjs`, `agent.js`, `boundary.cjs`, `file_agent.cjs` (`node --check`) |
 | Statik analiz ve bağımlılık | 0 hata | `ruff check --select F,E,W,B --ignore E501,B008,B905` ve `pip check` |
 | Sentetik ML deneyi | Çalıştı | `python -B -m app.product.experiment --source synthetic` (karar yolunu etkilemez) |
 
@@ -37,21 +37,32 @@ Eski demo ve Kıyı Kahve / iyzico katmanları çekirdekten tamamen kaldırılm�
 
 ### Zorunlu Windows yalıtımı
 
-Windows x64, Python 3.11 ve Node.js 26 ile [işletim sistemi testleri](../tests/test_windows_box.py) ve [ajan testleri](../tests/test_isolated_agent.py) birlikte çalıştırıldı. Bu 23 test, yukarıdaki 159 teste dahildir.
+Windows x64, Python 3.11 ve Node.js 26 ile [işletim sistemi testleri](../tests/test_windows_box.py) ve [ajan testleri](../tests/test_isolated_agent.py) birlikte çalıştırıldı. Bu 23 test, yukarıdaki 196 teste dahildir.
 
 - Doğrudan Node işlemleriyle sınandı. Süreç izinli dosyayı okudu. Çalışma dizinine yazamadı, dışarıdaki deneme dosyasını okuyamadı veya değiştiremedi ve yanında dosya oluşturamadı. Ajan anahtarı sürecin ortamına aktarılmadı.
 - Süreç, erişebildiği bir deneme programını başlatamadı. Açık bir yerel TCP portuna bağlanma girişimi de erişim reddiyle sonuçlandı.
 - Windows kimliği veya alt süreç ilkesi doğrulanamadığında işlem başlamadı. Erişilebilen veya eksik deneme dosyası geçerli bir yalıtım kanıtı sayılmadı. Zaman aşımında işlem sonlandırıldı. Normal sürece geçiş ve araç çağrısı yapılmadı.
 - Denemeler başlatıcının yönettiği Node sürecini ve JavaScript betiğini kapsar. Bilgisayardaki tüm uygulamaların denetlenmesi ve bağımsız güvenlik incelemesi kapsam dışındadır.
 
+### Harici programlar
+
+[Windows süreç testleri](../tests/test_windows_external.py) ve [protokol testleri](../tests/test_external_agent.py) birlikte 37 test ekler. Önceki 23 testle birlikte toplam 60 yalıtım ve ajan testi geçti.
+
+- Harici Node.js süreci deneme dosyasını okuyamadı veya değiştiremedi. Yanında dosya oluşturamadı, başka bir program başlatamadı ve yerel TCP portuna bağlanamadı. Geçici erişim kodu ve ajan anahtarı sürece aktarılmadı.
+- Geçersiz yol, bağlantı, dosya özeti uyuşmazlığı, fazla çıktı, yanlış seçim, iptal edilen yetki ve başarısız yalıtım denemelerinde araç çalıştırılmadı.
+- [Node.js](../external/file_agent.cjs) ve [derlenmiş C#](../external/FileAgent.cs) örnekleriyle ayrı ayrı Gemma 4 12B ve MCP provası yapıldı. Önce aynı deneme dosyasına doğrudan erişim reddedildi. Yetkili okuma, kapsam dışı görevi atlama, DLP, ayrı test hesabı onayı, tek yürütme, yetki iptali ve sürüm kaydı doğrulandı. `Harici-Ajan.bat` ile başlatılan C# programı da aynı okuma görevini tamamladı.
+- Codex CLI 0.169.0 ve Claude Code 2.1.296 yalıtılmış sürüm sorgusuna yanıt verdi. Codex uygulama sunucusu açılmadı. Yalnızca geçici AppContainer profilinde yapılan ikinci tanılama denemesinde sunucu, bilgisayar adı sorgusunda (`GetComputerNameExW`) hata vererek durdu. Windows izinleri genişletilmedi. İki ürün için tam görev yürütme doğrulanmadı.
+
 ## Tekrarlanabilir komutlar
 
 ```powershell
 npm.cmd ci --ignore-scripts --prefix isolated
 .\Yalitilmis-Ajan.bat --check
-.\.venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider tests/test_windows_box.py tests/test_isolated_agent.py
+.\Harici-Ajan.bat --check
+.\.venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider tests/test_windows_box.py tests/test_isolated_agent.py tests/test_windows_external.py tests/test_external_agent.py
 .\AgentGate-Kontrol.bat
 .\.venv\Scripts\python.exe -B -m checks.agent_live --isolated
+.\.venv\Scripts\python.exe -B -m checks.agent_live --external
 .\Pilot-Kontrol.bat
 .\.venv\Scripts\python.exe -B -m app.product.experiment --source synthetic
 ```

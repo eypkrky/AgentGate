@@ -6,6 +6,8 @@ AgentGate yalnızca kendisine gelen istekleri çalıştırmadan önce denetler. 
 
 JavaScript ajanında zorunlu denetim için [Windows yalıtım kılavuzunu](ISOLATION.md) izleyin. `.\Yalitilmis-Ajan.bat --check` komutuyla model veya anahtar kullanmadan Windows kısıtlarını sınayabilirsiniz. Sadece MCP bağlantısı kurmak harici bir uygulamanın Windows izinlerini değiştirmez.
 
+Tek dosyalık bir Windows programı veya bağımsız Node.js ajanı için [harici ajan kılavuzunu](EXTERNAL_AGENTS.md) izleyin. Programın bir araç numarası veya vazgeçme kararı döndürmesi gerekir. `.\Harici-Ajan.bat --check` ile örneği sınayabilirsiniz.
+
 ## 1. Yerel paneli açın
 
 Windows'ta ilk kurulum için `Kurulum.bat`, ardından `AgentGate.bat` çalıştırın. Mevcut kurulumu güncellemeden önce [yedek alın](OPERATIONS.md). Başlangıçta veritabanı şeması güncellenir. Ajan dosyaları veritabanı yedeğine girmez.

@@ -13,7 +13,7 @@
 
 **AgentGate**, yapay zekâ ajanlarının araç isteklerini çalıştırmadan önce denetleyen çok katmanlı bir **AI Güvenlik Duvarıdır**. Sunucu her işlemden önce kimliği, yetki kapsamını, kotayı, deklaratif güvenlik duvarı kurallarını, DLP (sır/PII) taramasını, SSRF / URL çıkış denetimini ve prompt injection / oturum taint durumunu kontrol eder. Dosya oluşturma, değiştirme, karantinaya taşıma ve riskli dış çağrılar ayrı bir kişinin onayını gerektirir.
 
-İstekler [REST API veya MCP](docs/FIREWALL.md) üzerinden gelir. [Yalıtılmış Windows ajanı](docs/ISOLATION.md) her kararı ayrı bir düşük ayrıcalıklı Windows sürecinde alır. AgentGate dışında doğrudan dosyalara, terminale veya başka araçlara erişen uygulamalar bu denetimin dışında kalır.
+İstekler [REST API veya MCP](docs/FIREWALL.md) üzerinden gelir. [Yalıtılmış JavaScript ajanı](docs/ISOLATION.md) ve [uyumlu harici programlar](docs/EXTERNAL_AGENTS.md) her kararı ayrı bir düşük ayrıcalıklı Windows sürecinde alır. AgentGate dışında doğrudan dosyalara, terminale veya başka araçlara erişen uygulamalar bu denetimin dışında kalır.
 
 <table>
   <tr>
@@ -87,13 +87,16 @@ Windows, Python 3.11 ve ilk kurulum için internet bağlantısı gerekir. PowerS
 
 [Yalitilmis-Ajan.bat](Yalitilmis-Ajan.bat) ile açılan ajan için Windows AppContainer denetimi zorunludur. Windows, Node sürecini kısıtlar. JavaScript betiği QuickJS/Wasm içinde bir araç seçer. Ana uygulama seçimi doğrular ve sunucu isteği denetler. Yalıtım doğrulanamazsa araç çağrısı yapılmaz. Bu başlatıcı 64 bit Windows, 64 bit Python, Node.js ve npm gerektirir. [Kurulum ve kapsamı inceleyin.](docs/ISOLATION.md)
 
+[Harici-Ajan.bat](Harici-Ajan.bat) tek dosyalık `.exe` ve `.cjs` programlarını aynı Windows kısıtlarıyla çalıştırır. Programın [standart girdi ve çıktı sözleşmesine](docs/EXTERNAL_AGENTS.md) uyması gerekir. C# ve Node.js örnekleriyle gerçek model ve MCP akışı denendi. Codex ve Claude için yalnızca yalıtılmış sürüm sorgusu destekleniyor.
+
 PostgreSQL veya Docker kurulumlarında yerel dosya araçlarını açmak için `AGENTGATE_WORKSPACE_DIR` ortam değişkenini ayarlayın. Rapor saat dilimi `AGENTGATE_TZ` ile yapılandırılabilir (varsayılan `UTC+03:00`).
 
 ## Doğrulama komutları
 
 | Komut | Ne yapar? |
 |---|---|
-| `.\AgentGate-Kontrol.bat` | Otomatik test paketini çalıştırır. Yalıtım bağımlılıkları kurulu Windows ortamında 159 test geçti. |
+| `.\AgentGate-Kontrol.bat` | Otomatik test paketini çalıştırır. Yalıtım bağımlılıkları kurulu Windows ortamında 196 test geçti. |
+| `.\Harici-Ajan.bat --check` | Bağımsız Node.js programının okuma ve vazgeçme kararlarını doğrular. Derlenmiş C# örneği için `--check-exe` kullanın. |
 | `.\Yalitilmis-Ajan.bat --check` | Anahtar ve model gerekmeden Windows yalıtımını ve QuickJS kararını sınar. |
 | `.\.venv\Scripts\python.exe -B -m checks.agent_live --isolated` | Geçici dosyaya doğrudan erişimin engellendiğini, ardından Gemma ve MCP üzerinden okuma ve ayrı hesap onayıyla güncelleme yapılabildiğini sınar. |
 | `.\Pilot-Kontrol.bat` | Geçici CSV kaynağıyla 120 istek, 40 engel ve yedekten geri dönüş provasını çalıştırır. |
@@ -104,6 +107,7 @@ PostgreSQL veya Docker kurulumlarında yerel dosya araçlarını açmak için `A
 |---|---|
 | Güvenlik duvarı | [Kurallar, DLP, Taint, SSRF ve MCP Proxy](docs/FIREWALL.md) |
 | Kurulum | [Windows, Gemma ve veri kaynakları](docs/SETUP.md) |
+| Harici ajanlar | [Windows başlatıcısı, C# örneği ve program sözleşmesi](docs/EXTERNAL_AGENTS.md) |
 | Geliştirme | [İstek akışı ve kod haritası](docs/ARCHITECTURE.md) · [Masaüstü ajanları](docs/ACTIONS.md) · [Python istemcisi ve MCP](docs/INTEGRATION.md) |
 | İşletim | [PostgreSQL, Docker, OIDC ve yedekleme](docs/OPERATIONS.md) |
 | Doğrulama | [Test sonuçları ve sınırları](docs/VERIFICATION.md) · [Katkı rehberi](CONTRIBUTING.md) |

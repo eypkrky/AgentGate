@@ -4,6 +4,8 @@
 
 Bu özellik özellikle AgentGate üzerinden yürütülecek tek bir görevi olan JavaScript ajanları içindir. [Örnek ajan](../isolated/agent.js), kendisine sunulan araçlardan birini seçer veya işlemi reddeder. Dosya ve komut işlemlerini yalnızca AgentGate sunucusu gerçekleştirir.
 
+Bağımsız bir `.exe` veya `.cjs` çalıştırmak için [harici ajan kılavuzuna](EXTERNAL_AGENTS.md) bakın. Bu sayfadaki `decide` fonksiyonu QuickJS içinde çalışır. Harici programlar standart girdi ve çıktıyı kullanır.
+
 ## Önce yalıtımı sınayın
 
 64 bit Windows ve 64 bit Python 3.11 ile [standart kurulumu](SETUP.md) tamamlayın. Node.js ve npm kurulu olmalıdır. Proje klasöründe PowerShell açıp şu komutu çalıştırın.

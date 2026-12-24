@@ -64,7 +64,9 @@ The administrator can [compare and restore firewall revisions](assets/rule-histo
 
 On 64-bit Windows with Node.js and npm installed, run `.\Yalitilmis-Ajan.bat --check` after setup. This checks file access, loopback denial, the child process policy and a QuickJS decision without agent credentials or a running model.
 
-Run `.\AgentGate-Kontrol.bat` for the automated test suite (`159` tests on Windows with the optional runtime installed) or `.\Pilot-Kontrol.bat` for the 120-request CSV pilot and backup/restore drill.
+The [external launcher](EXTERNAL_AGENTS.md) starts compatible single-file `.exe` and `.cjs` programs in verified Windows profiles. Run `.\Harici-Ajan.bat --check` for the Node example. For the C# example run `.\.venv\Scripts\python.exe -B -m checks.build_agent` once and then `.\Harici-Ajan.bat --check-exe`. Both examples completed a local Gemma and MCP exercise. Codex and Claude support is limited to isolated version checks.
+
+Run `.\AgentGate-Kontrol.bat` for the automated test suite (`196` tests on Windows with the optional runtime installed) or `.\Pilot-Kontrol.bat` for the 120-request CSV pilot and backup/restore drill.
 
 For PostgreSQL or Docker deployments, set `AGENTGATE_WORKSPACE_DIR` to enable workspace file tools and `AGENTGATE_TZ` to configure reporting timezone (defaults to `UTC+03:00`).
 
