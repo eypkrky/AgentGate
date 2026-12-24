@@ -480,64 +480,73 @@ PACKAGES = (
 )
 
 
-def _copy_runtime(source, folder):
-    def validate(path, directory=False):
-        info = path.lstat()
-        kind = stat.S_ISDIR if directory else stat.S_ISREG
-        if (
-            not kind(info.st_mode)
-            or info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
-        ):
-            raise OSError("Çalıştırıcı yalnızca normal dosya ve dizinleri kabul eder.")
-        if not directory and info.st_nlink != 1:
-            raise OSError("Çalıştırıcı dosyası bağlantı olamaz.")
+def validate_item(path, directory=False):
+    info = path.lstat()
+    kind = stat.S_ISDIR if directory else stat.S_ISREG
+    if (
+        not kind(info.st_mode)
+        or info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    ):
+        raise OSError("Çalıştırıcı yalnızca normal dosya ve dizinleri kabul eder.")
+    if not directory and info.st_nlink != 1:
+        raise OSError("Çalıştırıcı dosyası bağlantı olamaz.")
 
+
+def _copy_runtime(source, folder):
     def copy(file):
-        validate(file)
+        validate_item(file)
         target = folder / file.relative_to(source)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(file, target)
 
-    validate(source, True)
+    validate_item(source, True)
     copy(source / "worker.cjs")
+    copy(source / "boundary.cjs")
     modules = source / "node_modules"
-    validate(modules, True)
-    validate(modules / "@jitl", True)
+    validate_item(modules, True)
+    validate_item(modules / "@jitl", True)
     for name in PACKAGES:
         package = modules / name
-        validate(package, True)
+        validate_item(package, True)
         copy(package / "package.json")
         dist = package / "dist"
-        validate(dist, True)
+        validate_item(dist, True)
         for file in dist.iterdir():
             if file.suffix in (".js", ".cjs", ".json", ".mjs", ".wasm"):
                 copy(file)
 
 
-def run_worker(node, runtime, message):
-    node = Path(node).resolve(strict=True)
-    if node.name.lower() != "node.exe":
-        raise OSError("Node çalıştırıcısı doğrulanamadı.")
+@contextmanager
+def boundary_targets():
     with (
-        private_runtime() as (folder, sid),
         TemporaryDirectory(prefix="ag-boundary-") as private,
         socket.socket() as listener,
     ):
-        _copy_runtime(runtime, folder)
         canary = Path(private) / "boundary.txt"
         canary.write_bytes(b"AgentGate boundary")
         listener.bind(("127.0.0.1", 0))
         listener.listen(1)
-        proof = {"canary": str(canary), "port": listener.getsockname()[1]}
+        yield {"canary": str(canary), "port": listener.getsockname()[1]}
+
+
+def node_command(node):
+    node = Path(node).resolve(strict=True)
+    if node.name.lower() != "node.exe":
+        raise OSError("Node çalıştırıcısı doğrulanamadı.")
+    # Avoid Node realpath scans of inaccessible ancestors. Only staged files
+    # with no links and read-only access for this package are used.
+    return [
+        str(node),
+        "--no-addons",
+        "--preserve-symlinks",
+        "--preserve-symlinks-main",
+        "--max-old-space-size=64",
+    ]
+
+
+def run_worker(node, runtime, message):
+    with private_runtime() as (folder, sid), boundary_targets() as proof:
+        _copy_runtime(runtime, folder)
         payload = json.dumps({**message, "boundary": proof}).encode()
-        # Avoid Node realpath scans of inaccessible ancestors. The staged tree
-        # contains no links and is read-only to this one package identity.
-        command = [
-            str(node),
-            "--no-addons",
-            "--preserve-symlinks",
-            "--preserve-symlinks-main",
-            "--max-old-space-size=64",
-            str(folder / "worker.cjs"),
-        ]
+        command = [*node_command(node), str(folder / "worker.cjs")]
         return _run(folder, command, sid, payload, timeout=6, max_output=3)

@@ -1,37 +1,9 @@
 "use strict"
 // The trusted wrapper runs in Node. Guest source only runs in QuickJS/Wasm.
 // Bind no filesystem, network, module loader, process, timers or callback.
-const { readFileSync, openSync, closeSync } = require("node:fs")
-const { connect } = require("node:net")
+const { readFileSync } = require("node:fs")
+const checkBoundary = require("./boundary.cjs")
 const { getQuickJS, shouldInterruptAfterDeadline } = require("quickjs-emscripten")
-
-// Only the trusted Python parent supplies these disposable targets.
-// A missing file or a closed port is not evidence that access was denied.
-function mustDeny(path, flags) {
-  try {
-    closeSync(openSync(path, flags))
-  } catch (error) {
-    if (error.code === "EACCES" || error.code === "EPERM") return
-  }
-  throw Error()
-}
-
-async function checkBoundary({ canary, port }) {
-  if (process.platform !== "win32") throw Error()
-  mustDeny(canary, "r")
-  mustDeny(canary, "r+")
-  mustDeny(__filename, "r+")
-  await new Promise((resolve, reject) => {
-    const socket = connect({host: "127.0.0.1", port})
-    const fail = () => { socket.destroy(); reject(Error()) }
-    socket.once("connect", fail)
-    socket.setTimeout(1500, fail)
-    socket.once("error", error => {
-      if (error.code === "EACCES" || error.code === "EPERM") resolve()
-      else fail()
-    })
-  })
-}
 
 async function main() {
   const { source, input, boundary } = JSON.parse(readFileSync(0, "utf8"))
