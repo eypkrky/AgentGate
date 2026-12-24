@@ -72,8 +72,14 @@ def save_revision(db, actor, operation, source=None):
     diff = changes(previous.rules, rules)
     if not diff:
         return previous, 0
+    # The installation lock serializes writers. A failed transaction consumes no version.
     revision = FirewallRevision(
-        actor=actor, operation=operation, source=source, total=len(rules), rules=rules
+        version=previous.version + 1,
+        actor=actor,
+        operation=operation,
+        source=source,
+        total=len(rules),
+        rules=rules,
     )
     db.add(revision)
     db.flush()
@@ -142,7 +148,7 @@ def restore(
 ):
     lock(db)
     target, current, diff = compare(db, version)
-    if current.version != data.current or snapshot(db) != current.rules:
+    if current.version != data.current or changes(snapshot(db), current.rules):
         raise HTTPException(
             409, "Kurallar değişti. Güncel sürümü yeniden karşılaştırın."
         )

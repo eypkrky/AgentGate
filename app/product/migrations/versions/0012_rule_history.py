@@ -13,7 +13,7 @@ def upgrade():
     connection = op.get_bind()
     table = op.create_table(
         "firewall_revisions",
-        sa.Column("version", sa.Integer(), primary_key=True),
+        sa.Column("version", sa.Integer(), primary_key=True, autoincrement=False),
         sa.Column("created", sa.Integer(), nullable=False),
         sa.Column("actor", sa.String(32), nullable=False),
         sa.Column("operation", sa.String(12), nullable=False),
@@ -28,6 +28,7 @@ def upgrade():
     snapshot = [dict(row) for row in rows.mappings()]
     connection.execute(
         table.insert().values(
+            version=1,
             created=int(time.time()),
             actor="system",
             operation="BASE",

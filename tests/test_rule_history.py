@@ -147,3 +147,16 @@ def test_upgrade_snapshots_existing_rules(tmp_path):
             assert first.rules[0]["agent_id"] == "a" * 32
     finally:
         engine.dispose()
+
+
+def test_reimporting_identical_settings_does_not_break_rollback(env):
+    e = env
+    add(e)
+    bundle = e.admin.get(ROOT + "export").json()
+    assert (
+        e.admin.post(ROOT + "import", json={**bundle, "mode": "replace"}).status_code
+        == 200
+    )
+    assert len(log(e)) == 2
+    assert restore(e, 1, 2).status_code == 200
+    assert rules(e) == []

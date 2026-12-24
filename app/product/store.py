@@ -201,7 +201,7 @@ class FirewallRule(Base):
 
 class FirewallRevision(Base):
     __tablename__ = "firewall_revisions"
-    version = Column(Integer, primary_key=True)
+    version = Column(Integer, primary_key=True, autoincrement=False)
     created = Column(Integer, nullable=False, default=now)
     actor = Column(String(32), nullable=False)
     operation = Column(String(12), nullable=False)
