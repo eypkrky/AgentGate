@@ -1,5 +1,5 @@
 "use strict"
-const summaryCards=items=>'<div class="metrics">'+items.map(([k,v])=>'<section><small>'+esc(k)+'</small><strong>'+esc(v)+'</strong></section>').join("")+'</div>'
+const summaryCards=items=>'<div class="metrics">'+items.map(([k,v])=>'<div class="metric"><span class="metricLabel">'+esc(k)+'</span><strong class="metricValue">'+esc(v)+'</strong></div>').join("")+'</div>'
 function choicesFor(name,items,value){
  return '<select name="'+name+'">'+Object.entries(items).map(([id,title])=>'<option value="'+esc(id)+'" '+(id===value?'selected':'')+'>'+esc(title)+'</option>').join("")+'</select>'
 }
@@ -19,7 +19,7 @@ function bars(rows,period){
     return `<rect class="bar-${key}" x="${x}" y="${y}" width="${width}" height="${h}"/>`
   }).join("")
   return `<g><title>${label} · ${decisionKeys.map(key=>status[key]+" "+bar[key]).join(", ")}</title>
-  <rect class="bar-bg" x="${x}" y="19" width="${width}" height="150" rx="3"/>${parts}
+  <rect class="bar-bg" x="${x}" y="19" width="${width}" height="150" rx="2"/>${parts}
   ${total(bar)?`<text x="${x+width/2}" y="${y-5}">${total(bar)}</text>`:""}
   ${period!==3600||i%3===0?`<text x="${x+width/2}" y="191">${period===3600?label.slice(0,2):label}</text>`:""}</g>`
  }).join("")
@@ -87,12 +87,13 @@ function riskDetail(job){
  return result+"</div>"
 }
 function clearPrivate(){
- alertFeed=null;latestAlert=0;shopStage="open";shopOffset=0;selectedOrder=null;selectedProduct=null
+ alertFeed=null;latestAlert=0
+ if(typeof fwResult!=="undefined")fwResult=null
  activityFilter={agent:"",user:"",hours:"24"}
 }
 function badge(){
  const label=document.querySelector('nav [data-id="alerts"]')
- if(label)label.textContent="Bildirimler"+(alertFeed?.unread?" · "+alertFeed.unread:"")
+ if(label)label.innerHTML='<span>Bildirimler</span>'+(alertFeed?.unread?'<span class="navCount">'+alertFeed.unread+'</span>':'')
 }
 async function pollEvents(){
  if(!state||state.user.role==="support"||document.hidden||working||timerRunning||$("detail").open)return

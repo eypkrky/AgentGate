@@ -24,8 +24,8 @@ const messages = {PROCESS_REVIEW:"Komut için ikinci kişi onayı gerekiyor.",PR
   MODEL_UNAVAILABLE:"Modelden yanıt alınamadı. Komut alanını boş bırakarak doğrudan sorgulayabilirsiniz.",
   POLICY_CHANGED:"İşlem sırasında politika değişti.",AGENT_CHANGED:"Ajan yetkisi güncellendi.",
   ASSIGNMENT_REVOKED:"Atama iptal edildi.",ACCESS_CHANGED:"Süre veya yetki değişti.",PAUSED:"Erişim durduruldu."}
-const mark = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3L35 9V20Q34 30 20 37Q6 30 5 20V9Z" fill="none" stroke="currentColor" stroke-width="3"/><path d="M12 25L20 12L28 25M16 21H24" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/></svg>'
-const brand = '<div class="brand">'+mark+'AgentGate</div>'
+const mark = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 20V7.5a2.5 2.5 0 0 1 2.5-2.5h10a2.5 2.5 0 0 1 2.5 2.5V20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M9.5 20v-8.5h5V20M3 20h18" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+const brand = '<div class="brand"><span class="brandMark">'+mark+'</span><span>AgentGate</span></div>'
 const pill = (code,label) => '<span class="pill '+esc(code)+'">'+esc(label||status[code]||code)+'</span>'
 const button = (action,label,id="",cls="ghost") => '<button type="button" class="'+cls+'" data-act="'+action+'" data-id="'+esc(id)+'">'+esc(label)+'</button>'
 Object.assign(status,{ROLLBACK_STARTED:"Sürüme dönüş başladı",ROLLBACK_BLOCKED:"Sürüme dönüş durduruldu",
@@ -59,7 +59,7 @@ const empty = text => '<p class="empty">'+esc(text)+'</p>'
 const field = (title,html) => '<label>'+title+html+'</label>'
 const entry = (name,placeholder="",type="text",attrs="") => '<input type="'+type+'" name="'+name+'" placeholder="'+esc(placeholder)+'" '+attrs+' required>'
 const select = (name,values) => '<select name="'+name+'" required>'+values+'</select>'
-const block = (title,html,sub="") => '<section><h2>'+title+'</h2>'+(sub?'<p>'+sub+'</p>':"")+html+'</section>'
+const block = (title,html,sub="",headRight="") => '<section class="panel">'+(title?'<header class="panelHead"><div><h2>'+title+'</h2>'+(sub?'<p class="panelSub">'+sub+'</p>':"")+'</div>'+(headRight?'<div class="panelActions">'+headRight+'</div>':"")+'</header>':"")+'<div class="panelBody">'+html+'</div></section>'
 const form = (id,html,label) => '<form id="'+id+'">'+html+'<button>'+label+'</button></form>'
 const table = (headers,rows) => rows.length ? '<div class="scroll" tabindex="0" role="region" aria-label="Tablo · '+esc(headers[0])+'"><table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join("")+'</tr></thead><tbody>'+rows.map(cells=>'<tr>'+cells.map(c=>'<td>'+c+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>' : empty("Henüz kayıt yok.")
 let state, view="", offset=0, working=false, timer, inviteMode=false, oidc=false
@@ -104,19 +104,27 @@ function reset(){
   login()
 }
 function login(){
-  $("shell").innerHTML='<main class="login"><div class="top">'+brand+theme()+'</div><div class="welcome"><div class="pitch"><span class="eyebrow">AI GÜVENLİK DUVARI</span><h1>Her işlem için<br>doğru yetki.</h1><p>Ajan isteklerini kurallar, DLP, yönlendirme tespiti ve onay kapısıyla tek yerden denetleyin.</p></div>'+
-    (oidc?block("Kurumsal oturum",'<a href="/v1/oidc/start" class="sso">Kurum hesabıyla giriş yap →</a>'):
-    block(inviteMode?"Davetini etkinleştir":"Hesabına giriş yap", form("login",
+  $("shell").innerHTML='<main class="authShell"><div class="authBar">'+brand+theme()+'</div>'+
+    '<div class="authCard"><div class="authHead"><h1>'+(oidc?"Kurumsal oturum":inviteMode?"Daveti etkinleştir":"Oturum aç")+'</h1>'+
+    '<p>'+(oidc?"Devam etmek için kurum hesabınızla doğrulayın.":"Yerel ajan güvenlik duvarı ve onay konsolu.")+'</p></div>'+
+    (oidc?'<a href="/v1/oidc/start" class="sso">Kurum hesabıyla giriş yap</a>':
+    form("login",
     field("Kullanıcı adı",entry("name","kullanici","text",'autocomplete="username" maxlength="48"'))+
     (inviteMode?field("Davet kodu",entry("token","","password",'autocomplete="off"')):"")+
     field(inviteMode?"Yeni parola":"Parola",entry("password","En az 12 karakter","password",'minlength="12" maxlength="128" autocomplete="'+(inviteMode?"new":"current")+'-password"')),
-    inviteMode?"Hesabı etkinleştir":"Giriş yap →")+button("inviteMode",inviteMode?"Giriş ekranına dön":"Davet kodum var","","link")))+'</div></main>'
+    inviteMode?"Hesabı etkinleştir":"Giriş yap")+
+    button("inviteMode",inviteMode?"Giriş ekranına dön":"Davet kodum var","","link"))+'</div>'+
+    '<p class="authFoot">Yalnızca yerel veya yapılandırılmış HTTPS erişimi içindir.</p></main>'
 }
 function overview(){
   const counts=state.counts
-  const metrics=[["Toplam istek",Object.values(counts).reduce((a,b)=>a+b,0)],["Tamamlandı",counts.SUCCESS||0],
-    ["Engellendi",counts.BLOCKED||0],["Bekleyen",state.pending.length]]
-  return '<div class="metrics">'+metrics.map(([title,n])=>'<section><small>'+title+'</small><strong>'+n+'</strong></section>').join("")+'</div>'
+  const metrics=[
+    ["Toplam istek",Object.values(counts).reduce((a,b)=>a+b,0),"neutral"],
+    ["Tamamlandı",counts.SUCCESS||0,"ok"],
+    ["Engellendi",counts.BLOCKED||0,"bad"],
+    ["Bekleyen",state.pending.length,"warn"]
+  ]
+  return '<div class="metrics">'+metrics.map(([title,n,tone])=>'<div class="metric"><span class="metricLabel"><span class="dot dot-'+tone+'"></span>'+title+'</span><strong class="metricValue">'+n+'</strong></div>').join("")+'</div>'
 }
 function jobs(rows){
   return table(["Zaman","Talep","İsteyen","Karar","Durum",""],rows.map(j=>[
@@ -218,6 +226,12 @@ const pages = {firewall:["Güvenlik duvarı",firewallPanel],tools:["Araç yetkil
   policies:["Politikalar",policies],source:["Bağlantı",source],audit:["Denetim",audit]}
 const routes={admin:["home","firewall","history","team","agents","assign","policies","source","health","audit"],
   support:["home","history","agents"],reviewer:["home","inbox","firewall","history","audit"],auditor:["home","firewall","history","audit"]}
+const navGroups = [
+  ["Operasyon",["home","inbox","tools","history"]],
+  ["Güvenlik",["firewall","policies","versions","quarantine"]],
+  ["Gözlem",["metrics","alerts","reports"]],
+  ["Yönetim",["agents","team","assign","source","health","audit"]]
+]
 function render(){
   const role=state.user.role
   const links=[...routes[role]]
@@ -227,16 +241,24 @@ function render(){
   if(state.quarantine_enabled)links.splice(2,0,"quarantine")
   if(state.versions_enabled)links.splice(2,0,"versions")
   if(!links.includes(view))view=role==="reviewer"?"inbox":"home"
-  $("shell").innerHTML='<div class="layout"><a class="skip" href="#main">İçeriğe geç</a><aside>'+brand+'<nav aria-label="Ana menü">'+links.map(id=>button("go",pages[id][0],id,id===view?"current":"navBtn")).join("")+
-    '</nav><div class="profile"><strong>'+esc(state.user.name)+'</strong><small>'+roles[role]+'</small>'+button("logout","Çıkış yap")+'</div></aside><main id="main" tabindex="-1">'+
-    '<div class="top"><div><span class="eyebrow">'+esc(state.store)+' &nbsp; / &nbsp; '+esc(state.source==="Kapalı"?"Ajan erişimi":state.source)+'</span><h1 tabindex="-1">'+pages[view][0]+'</h1></div><div class="row">'+theme()+button("refresh","Yenile")+'</div></div>'+
+  const grouped=navGroups.map(([label,ids])=>{
+    const active=ids.filter(id=>links.includes(id))
+    if(!active.length)return ""
+    return '<div class="navGroup"><span class="navTitle">'+label+'</span>'+
+      active.map(id=>button("go",pages[id][0],id,id===view?"current":"navBtn")).join("")+'</div>'
+  }).join("")
+  const initial=(state.user.name||"?").slice(0,1).toUpperCase()
+  const stateChip='<span class="sysChip '+(state.paused?"bad":"ok")+'"><span class="dot dot-'+(state.paused?"bad":"ok")+'"></span>'+(state.paused?"Duraklatıldı":"Etkin")+'</span>'
+  $("shell").innerHTML='<div class="layout"><a class="skip" href="#main">İçeriğe geç</a><aside><div class="sideHead">'+brand+stateChip+'</div><nav aria-label="Ana menü">'+grouped+
+    '</nav><div class="profile"><span class="avatar" aria-hidden="true">'+esc(initial)+'</span><div class="profileMeta"><strong>'+esc(state.user.name)+'</strong><small>'+roles[role]+'</small></div>'+button("logout","Çıkış","","ghost")+'</div></aside><main id="main" tabindex="-1">'+
+    '<div class="top"><div><span class="crumb">'+esc(state.store)+' / '+esc(state.source==="Kapalı"?"yerel çalışma alanı":state.source)+'</span><h1 tabindex="-1">'+pages[view][0]+'</h1></div><div class="row">'+theme()+button("refresh","Yenile","","ghost")+'</div></div>'+
     (state.paused?'<p class="alert">İşletme erişimi durduruldu.</p>':state.source==="Kapalı"&&!state.tools?.length&&state.user.role==="admin"?'<p class="alert">Veri kaynağı henüz bağlı değil.</p>':"")+
-    (view==="home"?'<small>Son 24 saat · Açık talepler güncel</small>':"")+pages[view][1]()+'</main></div>'
+    (view==="home"?'<p class="viewNote">Son 24 saatlik özet · açık talepler canlı listelenir.</p>':"")+pages[view][1]()+'</main></div>'
   badge()
   const selected=document.querySelector("nav .current")
   selected?.setAttribute("aria-current","page")
-  if(selected&&selected.parentElement.scrollWidth>selected.parentElement.clientWidth){
-    const nav=selected.parentElement
+  if(selected&&selected.parentElement.parentElement.scrollWidth>selected.parentElement.parentElement.clientWidth){
+    const nav=selected.parentElement.parentElement
     nav.scrollLeft=selected.offsetLeft-nav.offsetLeft-(nav.clientWidth-selected.offsetWidth)/2
   }
 }

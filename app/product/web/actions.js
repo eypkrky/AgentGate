@@ -3,9 +3,9 @@
 function toolOverview(){
  const admin=state.user.role==="admin"
  const count=state.grants.length
- const label=admin?"Araç yetkilerini yönet":"Araçları aç"
- return block("Ajan araçları",'<div class="row">'+pill("SUCCESS",state.tools.length+" araç")+
-  pill("MONITOR",count+" etkin yetki")+button("go",label,"tools","")+'</div>',
+ const label=admin?"Yetkileri yönet":"Araçları aç"
+ return block("Ajan araçları",'<div class="inlineSummary"><div class="row">'+pill("SUCCESS",state.tools.length+" araç")+
+  pill("MONITOR",count+" etkin yetki")+'</div>'+button("go",label,"tools","ghost")+'</div>',
   admin?"Her ajana ihtiyacı olan işlem ve kaynak için süreli erişim verin.":
   "Ajanınız için tanımlanmış bir işlemi seçin. Yetki ve kota çalıştırmadan önce denetlenir.")
 }
@@ -13,9 +13,9 @@ function toolOverview(){
 function toolPanel(){
  const admin=state.user.role==="admin"
  const active=state.agents.filter(a=>a.active&&a.expiry>Date.now()/1000)
- const cards=state.tools.map(t=>'<section><code>'+esc(t.name)+'</code><h2>'+esc(t.title)+'</h2>'+
-  '<p>En düşük denetim düzeyi</p>'+pill(t.minimum)+
-  (admin&&active.length?button("grantAdd","Yetki ver",t.name,""):"")+'</section>').join("")
+ const cards=state.tools.map(t=>'<article class="toolCard"><div class="toolCardTop"><code>'+esc(t.name)+'</code>'+pill(t.minimum)+'</div><h3>'+esc(t.title)+'</h3>'+
+  '<div class="toolCardFoot"><span class="mutedText">'+(t.json_args?"JSON parametre":t.write?"İçerik onayı":"Sabit hedef")+'</span>'+
+  (admin&&active.length?button("grantAdd","Yetki ver",t.name,""):"")+'</div></article>').join("")
  const note=admin&&!active.length?block("Önce bir ajan ekleyin",
   button("go","Kullanıcılar","team")+button("go","Ajanlar","agents"),
   "Bir destek hesabı davet edin. Ardından çalışanı bir ajana bağlayın."):""
@@ -29,8 +29,8 @@ function toolPanel(){
    button("grantInfo","Ayrıntı",g.id)+(admin?button("grantRemove","Geri al",g.id,"danger"):
     agent&&tool?button("grantRun",g.review?"Onay iste":"Çalıştır",g.id,""):"")]
  })
- const archive='<div class="row">'+folder+(state.versions_enabled?button("go","Sürüm geçmişi","versions"):"")+
-  (state.quarantine_enabled?button("go","Karantinayı aç","quarantine"):"")+'</div>'
+ const archive='<div class="panelMetaBar">'+folder+'<div class="row">'+(state.versions_enabled?button("go","Sürüm geçmişi","versions","ghost"):"")+
+  (state.quarantine_enabled?button("go","Karantinayı aç","quarantine","ghost"):"")+'</div></div>'
  return note+'<div class="toolCatalog">'+cards+'</div>'+archive+
   block("Etkin yetkiler",rows.length?table(["Ajan","Araç ve kaynak","Denetim","Bitiş","İşlem"],rows):
     empty(admin?"Bir araç seçip ilk yetkiyi verin.":"Henüz size atanmış bir araç yetkisi yok."),

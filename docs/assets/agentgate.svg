@@ -1,69 +1,78 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 306" width="1280" height="306" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 280" width="1280" height="280" role="img" aria-labelledby="title description">
   <title id="title">AgentGate</title>
-  <desc id="description">AI agent firewall. Every tool request crosses layered policy, DLP, taint, and approval controls.</desc>
+  <desc id="description">AI Agent Firewall. Policy, DLP, prompt-injection taint, SSRF, and four-eyes approval gateway.</desc>
   <defs>
-    <linearGradient id="night" x1="0" y1="1" x2="1" y2="0">
-      <stop stop-color="#0a101d"/><stop offset="1" stop-color="#142537"/>
-    </linearGradient>
-    <radialGradient id="halo">
-      <stop stop-color="#1ed7ae" stop-opacity=".22"/><stop offset="1" stop-color="#23b8a2" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="shield" x2=".7" y2="1">
-      <stop stop-color="#c4fff3"/><stop offset=".56" stop-color="#62e8c6"/><stop offset="1" stop-color="#22ad9a"/>
-    </linearGradient>
-    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="0">
-      <stop stop-color="#214853"/><stop offset=".47" stop-color="#58e6bd"/><stop offset="1" stop-color="#265c6b"/>
-    </linearGradient>
-    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
-      <circle cx="14" cy="14" r="1.3" fill="#8fbecc" opacity=".2"/>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#1d2028" stroke-width="1"/>
     </pattern>
-    <clipPath id="frame"><rect width="1280" height="306" rx="24"/></clipPath>
-    <path id="plate" d="M-118 -2Q-127 3 -118 8L-10 63Q0 68 10 63L118 8Q127 3 118 -2L10 -57Q0 -62 -10 -57Z"/>
   </defs>
-  <g clip-path="url(#frame)">
-    <path fill="url(#night)" d="M0 0H1280V306H0Z"/>
-    <path fill="url(#grid)" d="M535 0H1280V306H535Z"/>
-    <ellipse cx="882" cy="158" rx="330" ry="239" fill="url(#halo)"/>
-    <g font-family="Segoe UI,Arial,Helvetica,sans-serif">
-      <text x="70" y="159" font-size="93" letter-spacing="-5" font-weight="700" fill="#f3f8ff">Agent<tspan fill="#66e1bc">Gate</tspan></text>
-      <text x="77" y="213" fill="#b2c9da" font-size="20" font-weight="600" letter-spacing="6.2">AI AGENT FIREWALL</text>
+  <rect x="0.5" y="0.5" width="1279" height="279" rx="14" fill="#111317" stroke="#262932"/>
+  <rect x="1" y="1" width="1278" height="278" rx="13" fill="url(#grid)" opacity="0.65"/>
+
+  <!-- Left: Minimal Gate Mark + Wordmark -->
+  <g transform="translate(68 88)">
+    <rect width="56" height="56" rx="12" fill="#17191e" stroke="#2e323d"/>
+    <g transform="translate(12 12)" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4.5 27V9a3 3 0 0 1 3-3h17a3 3 0 0 1 3 3v18" stroke="#eceef2"/>
+      <path d="M11 27V13.5h10V27M2 27h28" stroke="#5b84ff"/>
     </g>
-    <g fill="none" stroke-linejoin="round" stroke-linecap="round">
-      <path d="M547 105H620L673 158H819M571 210H626L678 158M517 158H660" stroke="#355366" stroke-width="2"/>
-      <path d="M565 158H817" stroke="#56ccb4" stroke-width="2.5"/>
-      <path d="M608 152L614 158L608 164M715 152L721 158L715 164" stroke="#7fe4c9" stroke-width="3"/>
-      <g fill="#101e2d" stroke="#608497" stroke-width="2">
-        <circle cx="547" cy="105" r="5"/><circle cx="571" cy="210" r="5"/>
-        <circle cx="565" cy="158" r="5" stroke="#6be0c1"/>
-        <circle cx="674" cy="158" r="9" stroke="#6be0c1"/>
-      </g>
-      <path d="M982 153H1035L1134 54H1203" stroke="#64dcbc" stroke-width="2.5"/>
-      <path d="M986 155H1056L1090 121H1203" stroke="#89b5ec" stroke-width="2"/>
-      <path d="M986 157H1058L1088 187H1203" stroke="#e7b66b" stroke-width="2"/>
-      <path d="M980 159H1038L1133 254H1203" stroke="#db818d" stroke-width="2"/>
-      <g stroke-width="2">
-        <circle cx="1202" cy="54" r="21" stroke="#65e9c3" fill="#153c37"/>
-        <circle cx="1202" cy="121" r="21" stroke="#8dbff9" fill="#182f4b"/>
-        <circle cx="1202" cy="187" r="21" stroke="#ffc87c" fill="#3a3127"/>
-        <circle cx="1202" cy="254" r="21" stroke="#f39da8" fill="#412834"/>
-        <path stroke="#82f8d3" stroke-width="3.2" d="M1193 54L1199 60L1211 47"/>
-        <path stroke="#bedaff" d="M1190 121Q1202 105 1214 121Q1202 137 1190 121Z"/>
-        <circle cx="1202" cy="121" r="3" fill="#bedaff"/>
-        <path stroke="#ffd195" stroke-width="3" d="M1198 180V194M1206 180V194"/>
-        <path stroke="#ffb0b7" stroke-width="3" d="M1196 248L1208 260M1208 248L1196 260"/>
-      </g>
-      <g transform="translate(871 188)">
-        <use href="#plate" y="21" stroke="#356376" stroke-dasharray="4 7"/>
-        <use href="#plate" y="5" fill="#102534" stroke="#438e91" stroke-width="2"/>
-        <use href="#plate" y="-14" fill="#133745" stroke="url(#edge)" stroke-width="2"/>
-        <use href="#plate" y="-32" fill="#133040" stroke="url(#edge)" stroke-width="2.5"/>
-        <ellipse cx="0" cy="-27" rx="67" ry="20" fill="url(#halo)" stroke="#4fbbad" opacity=".55"/>
-      </g>
-      <path fill="#133e45" stroke="#438d8e" stroke-width="2" d="M879 45L943 71V113Q942 159 879 191Q816 159 815 113V71Z"/>
-      <path fill="url(#shield)" stroke="#adffe6" stroke-width="2" d="M871 39L935 65V107Q934 153 871 185Q808 153 807 107V65Z"/>
-      <path fill="#0d3038" d="M871 49L926 71V107Q925 147 871 175Q817 147 816 107V71Z"/>
-      <path d="M871 49L926 71V107Q925 147 871 175Z" fill="#1c5455"/>
-      <path d="M839 134L871 78L903 134M852 115H890" stroke="#88f5d4" stroke-width="11"/>
+    <text x="76" y="42" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="46" font-weight="680" letter-spacing="-1.6" fill="#eceef2">AgentGate</text>
+    <text x="2" y="92" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif" font-size="16" font-weight="500" letter-spacing="0.2" fill="#8c929e">AI Agent Firewall  ·  Policy, DLP, Taint &amp; Approval Gateway</text>
+    <rect x="2" y="110" width="88" height="24" rx="5" fill="#17191e" stroke="#262932"/>
+    <text x="14" y="126" font-family="Consolas, SFMono-Regular, monospace" font-size="11.5" fill="#8c929e">v0.6-dev</text>
+    <rect x="98" y="110" width="140" height="24" rx="5" fill="#17191e" stroke="#262932"/>
+    <circle cx="112" cy="122" r="3" fill="#3fb950"/>
+    <text x="122" y="126" font-family="Consolas, SFMono-Regular, monospace" font-size="11.5" fill="#b4bac6">126 tests passing</text>
+  </g>
+
+  <!-- Right: Clean Architectural Pipeline Schematic -->
+  <g transform="translate(650 48)">
+    <!-- Node 1: Agent / MCP -->
+    <rect x="0" y="64" width="128" height="56" rx="8" fill="#17191e" stroke="#2e323d"/>
+    <text x="64" y="88" text-anchor="middle" font-family="-apple-system, Segoe UI, sans-serif" font-size="12" font-weight="600" fill="#eceef2">Agent / MCP</text>
+    <text x="64" y="106" text-anchor="middle" font-family="Consolas, monospace" font-size="10.5" fill="#8c929e">POST /v1/requests</text>
+
+    <!-- Connector 1 -->
+    <path d="M128 92H166" stroke="#3a404e" stroke-width="1.5"/>
+    <path d="M161 88L167 92L161 96" fill="none" stroke="#5b84ff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Node 2: Inspection Gate -->
+    <rect x="168" y="34" width="206" height="116" rx="8" fill="#17191e" stroke="#3b4254"/>
+    <rect x="168" y="34" width="206" height="28" rx="8" fill="#1d2028"/>
+    <path d="M168 62H374" stroke="#2a2e39"/>
+    <text x="184" y="52" font-family="-apple-system, Segoe UI, sans-serif" font-size="11" font-weight="600" letter-spacing="0.4" fill="#b4bac6">INSPECTION PIPELINE</text>
+    <g font-family="Consolas, monospace" font-size="11.5" fill="#8c929e">
+      <text x="186" y="84">1. Identity &amp; Scope</text>
+      <text x="186" y="103">2. Rules &amp; Quota</text>
+      <text x="186" y="122">3. DLP &amp; SSRF Guard</text>
+      <text x="186" y="140">4. Taint Escalation</text>
+    </g>
+
+    <!-- Connectors to 4 outcomes -->
+    <g fill="none" stroke="#343a47" stroke-width="1.4">
+      <path d="M374 92H404V28H428"/>
+      <path d="M374 92H404V71H428"/>
+      <path d="M374 92H404V113H428"/>
+      <path d="M374 92H404V156H428"/>
+    </g>
+
+    <!-- 4 Status Badges -->
+    <g font-family="-apple-system, Segoe UI, sans-serif" font-size="12" font-weight="600">
+      <rect x="428" y="12" width="134" height="32" rx="6" fill="#132418" stroke="#204028"/>
+      <circle cx="445" cy="28" r="3.5" fill="#3fb950"/>
+      <text x="457" y="32" fill="#3fb950">ALLOW</text>
+
+      <rect x="428" y="55" width="134" height="32" rx="6" fill="#132033" stroke="#203859"/>
+      <circle cx="445" cy="71" r="3.5" fill="#58a6ff"/>
+      <text x="457" y="75" fill="#58a6ff">MONITOR</text>
+
+      <rect x="428" y="97" width="134" height="32" rx="6" fill="#251e11" stroke="#473819"/>
+      <circle cx="445" cy="113" r="3.5" fill="#d29922"/>
+      <text x="457" y="117" fill="#d29922">APPROVAL</text>
+
+      <rect x="428" y="140" width="134" height="32" rx="6" fill="#291517" stroke="#4d2226"/>
+      <circle cx="445" cy="156" r="3.5" fill="#f85149"/>
+      <text x="457" y="160" fill="#f85149">BLOCK</text>
     </g>
   </g>
 </svg>

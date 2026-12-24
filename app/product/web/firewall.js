@@ -64,14 +64,14 @@ function firewallPanel(){
  ])
 
  return block("Yerleşik korumalar",
-  '<div class="row">'+pill("SUCCESS","DLP Sır / PII Tarayıcı")+pill("SUCCESS","Prompt Injection Tespiti")+pill("SUCCESS","Oturum Taint Takibi")+pill("SUCCESS","SSRF / URL Koruması")+'</div>'+
-  '<p>Her zaman engellenen hassas desenler: '+guardBadges+'</p>',
+  '<div class="row">'+pill("SUCCESS","DLP Sır / PII")+pill("SUCCESS","Prompt Injection")+pill("SUCCESS","Session Taint")+pill("SUCCESS","SSRF / URL")+'</div>'+
+  '<p class="guardList">Her zaman engellenen desenler: '+guardBadges+'</p>',
   "Bu temel korumalar özel kurallarla kapatılamaz.")+
   createForm+
   block("Özel güvenlik duvarı kuralları · "+rules.length,
-   '<div class="row"><a href="/v1/firewall/export" download class="shopLink">Kuralları JSON indir ↓</a>'+
-   (isAdmin?button("fwImportOpen","Kuralları içe aktar","","ghost"):"")+'</div>'+
-   (rules.length?table(["Öncelik","Kural","Desen","Karar","DLP","Durum","İşlem"],ruleRows):empty("Henüz özel güvenlik duvarı kuralı eklenmedi.")))+
+   (rules.length?table(["Öncelik","Kural","Desen","Karar","DLP","Durum","İşlem"],ruleRows):empty("Henüz özel güvenlik duvarı kuralı eklenmedi.")),
+   "Kurallar öncelik sırasına göre değerlendirilir.",
+   '<a href="/v1/firewall/export" download class="btnLink">JSON indir</a>'+(isAdmin?button("fwImportOpen","İçe aktar","","ghost"):""))+
   simulator+
   block("Kirli oturumlar (Session Taint) · "+taints.length,
    taints.length?table(["Oturum","Kullanıcı","Seviye","Son kaynak","Sinyaller","Okuma","İşlem"],taintRows):empty("Şu an güvenilmeyen veriyle işaretlenmiş oturum yok."),
