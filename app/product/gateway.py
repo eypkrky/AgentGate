@@ -14,6 +14,7 @@ from .auth import Body, human, identify, session
 from .behavior import baseline, control, measure
 from .planner import models
 from .proposals import APPROVAL_TTL
+from .quarantine import restore_pending
 from .source import SourceError
 from .store import Assignment, Event, Grant, Job, Policy, User, Worker, audit, lock, now
 from .tools import NAME, ORDER_STATUS
@@ -115,6 +116,7 @@ def authorized(db, source, config, actor, agent, assignment, generation):
         and (not isinstance(assignment, Grant) or assignment.agent == agent.id)
         and assignment.store == config.store
         and assignment.expiry > now()
+        and (not isinstance(assignment, Grant) or not restore_pending(db, assignment))
     )
 
 

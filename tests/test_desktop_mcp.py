@@ -96,3 +96,28 @@ def test_mcp_proposes_only_text(desktop, tool):
     assert gateway.call("execute_approved", {"text": "B"})["stage"] == "INVALID_REQUEST"
     assert gateway.call("execute_approved", {})["stage"] == "SUCCESS"
     assert (e.folder / "first.md").read_bytes() == b"A"
+
+
+def test_mcp_delete_has_no_arguments_or_restore_access(desktop):
+    from test_file_actions import approve
+
+    from app.product.quarantine import delete_tool
+    from app.product.tools import Registry
+
+    e = desktop
+    e.app.state.registry = Registry([delete_tool(e.folder)])
+    _, e.lead = e.create("lead", "reviewer")
+    gateway = adapter(e, grant(e, "files.delete", e.file.name), "files.delete")
+    assert (
+        gateway.call("request_action", {"path": "test.txt"})["stage"]
+        == "INVALID_REQUEST"
+    )
+    assert gateway.call("restore", {})["stage"] == "INVALID_REQUEST"
+    pending = gateway.call("request_action", {})
+    assert pending["stage"] == "WAITING" and "text" not in pending
+    assert gateway.call("execute_approved", {}) == pending
+    assert e.file.exists()
+    assert approve(e, pending["request"]).status_code == 200
+    assert gateway.call("execute_approved", {})["stage"] == "SUCCESS"
+    assert not e.file.exists()
+    assert gateway.client.get("/v1/quarantine").status_code == 403

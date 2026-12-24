@@ -22,9 +22,13 @@ def expire(db, t):
         audit(db, "system", job.stage, job.id)
 
 
-def sweep(sessions, proposals=None):
+def sweep(sessions, proposals=None, startup_registry=None):
     with sessions() as db:
-        lock(db)
+        config = lock(db)
+        if startup_registry is not None:
+            from .admin import reconcile_restores
+
+            reconcile_restores(db, config, startup_registry)
         from .insights import generate_daily
         from .payments import expire_payments
 
@@ -44,7 +48,9 @@ def sweep(sessions, proposals=None):
 
 @asynccontextmanager
 async def lifespan(app):
-    await asyncio.to_thread(sweep, app.state.sessions, app.state.proposals)
+    await asyncio.to_thread(
+        sweep, app.state.sessions, app.state.proposals, app.state.registry
+    )
 
     async def reconcile():
         while True:

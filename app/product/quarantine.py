@@ -7,6 +7,8 @@ import stat
 from contextlib import suppress
 from dataclasses import dataclass, field
 
+from sqlalchemy import func
+
 from app.services.decisions import Control
 
 from .desktop import Snapshot, linked, snapshot, text_name, text_root, verify_previous
@@ -14,6 +16,25 @@ from .proposals import Proposal
 from .source import SourceError
 from .store import QuarantineItem, audit
 from .tools import Tool
+
+
+def same_file_name(column, name):
+    # Desktop names use ASCII only. Windows grants are case insensitive.
+    return func.lower(column) == name.lower() if os.name == "nt" else column == name
+
+
+def restore_pending(db, grant):
+    if not grant.tool.startswith("files."):
+        return False
+    return (
+        db.query(QuarantineItem.id)
+        .filter(
+            QuarantineItem.state == "RESTORING",
+            same_file_name(QuarantineItem.name, grant.resource),
+        )
+        .first()
+        is not None
+    )
 
 
 @dataclass(frozen=True)
@@ -122,10 +143,15 @@ class Quarantine:
         return {"text": f"{name} karantinaya taşındı.", "bytes": len(proposal.payload)}
 
     def checked_source(self, item):
-        if item.scope != self.scope or item.state not in ("HELD", "MOVING"):
+        if item.scope != self.scope or item.state not in (
+            "HELD",
+            "MOVING",
+            "RESTORING",
+        ):
             raise SourceError("QUARANTINE_UNSAFE")
         try:
             file = self.location(item.name, item.id)
+            file.lstat()
             saved = snapshot(file)
         except FileNotFoundError:
             raise SourceError("QUARANTINE_MISSING") from None
@@ -137,6 +163,16 @@ class Quarantine:
         ):
             raise SourceError("QUARANTINE_MODIFIED")
         return file
+
+    def restored_copy_matches(self, item):
+        try:
+            saved = snapshot(self.path(item.name))
+            return (
+                len(saved.raw) == item.size
+                and hashlib.sha256(saved.raw).hexdigest() == item.digest
+            )
+        except SourceError:
+            return False
 
     def inspect(self, item):
         try:

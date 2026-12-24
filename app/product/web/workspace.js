@@ -28,7 +28,7 @@ const mark = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3L35 9V20
 const brand = '<div class="brand">'+mark+'AgentGate</div>'
 const pill = (code,label) => '<span class="pill '+esc(code)+'">'+esc(label||status[code]||code)+'</span>'
 const button = (action,label,id="",cls="ghost") => '<button type="button" class="'+cls+'" data-act="'+action+'" data-id="'+esc(id)+'">'+esc(label)+'</button>'
-Object.assign(status,{FILE_QUARANTINED:"Dosya karantinaya taşındı",FILE_RESTORED:"Dosya geri yüklendi",RESTORE_BLOCKED:"Geri yükleme durduruldu"})
+Object.assign(status,{FILE_QUARANTINED:"Dosya karantinaya taşındı",FILE_RESTORED:"Dosya geri yüklendi",RESTORE_BLOCKED:"Geri yükleme durduruldu",RESTORE_STARTED:"Geri yükleme başladı",RESTORE_RECONCILED:"Yarım kalan geri yükleme kontrol edildi"})
 Object.assign(messages,{
  FILE_DELETE:"Dosyanın karantinaya taşınması için ayrı onay gerekiyor.",
  QUARANTINE_FAILED:"Dosya karantinaya taşınamadı. Çalışma alanını kontrol edin.",

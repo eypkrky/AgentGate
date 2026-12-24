@@ -13,7 +13,7 @@ from .auth import Body, admin, human, session
 from .behavior import control
 from .gateway import summary
 from .planner import choices
-from .quarantine import DeleteTool
+from .quarantine import DeleteTool, same_file_name
 from .shop import SHOP, Purchase
 from .source import SourceError
 from .store import (
@@ -68,7 +68,7 @@ class Limits(Body):
     review_at: int = Field(ge=2)
 
 
-def cancel(db, actor, reason, *filters):
+def cancel(db, actor_id, reason, *filters):
     jobs = db.query(Job).filter(
         Job.stage.in_(("WAITING", "READY", "PLANNING", "RUNNING")), *filters
     )
@@ -76,7 +76,7 @@ def cancel(db, actor, reason, *filters):
         job.stage, job.code, job.updated = "CANCELLED", reason, now()
         if job.review == "PENDING":
             job.review = "CANCELLED"
-        audit(db, actor.user, "CANCELLED", job.id, code=reason)
+        audit(db, actor_id, "CANCELLED", job.id, code=reason)
 
 
 def policy_view(p):
@@ -125,7 +125,10 @@ def suspend_user(user_id: str, actor=Depends(admin), db=Depends(session)):
     db.query(Grant).filter_by(user=user_id).update({"active": False})
     db.query(Worker).filter_by(owner=user_id).update({"active": False, "digest": None})
     cancel(
-        db, actor, "USER_DISABLED", (Job.user == user.id) | (Job.reviewer == user.id)
+        db,
+        actor.user,
+        "USER_DISABLED",
+        (Job.user == user.id) | (Job.reviewer == user.id),
     )
     audit(db, actor.user, "USER_DISABLED", user.id)
     db.commit()
@@ -169,7 +172,7 @@ def change_worker(
     token = generate_api_key() if operation == "rotate" else None
     worker.digest = hash_api_key(token) if token else None
     db.query(Login).filter_by(agent=worker.id).delete()
-    cancel(db, actor, "AGENT_CHANGED", Job.agent == worker.id)
+    cancel(db, actor.user, "AGENT_CHANGED", Job.agent == worker.id)
     audit(db, actor.user, "AGENT_" + operation.upper(), worker.id)
     db.commit()
     return {"active": worker.active, "key": token}
@@ -234,7 +237,7 @@ def revoke_grant(grant_id: str, actor=Depends(admin), db=Depends(session)):
         raise HTTPException(404, "Araç yetkisi bulunamadı.")
     grant.active = False
     db.query(Login).filter_by(grant_id=grant.id).delete()
-    cancel(db, actor, "GRANT_REVOKED", Job.assignment == grant.id)
+    cancel(db, actor.user, "GRANT_REVOKED", Job.assignment == grant.id)
     audit(db, actor.user, "GRANT_REVOKED", grant.id)
     db.commit()
     return {"active": False}
@@ -259,7 +262,7 @@ def quarantine_list(
         db.query(QuarantineItem)
         .filter(
             QuarantineItem.scope == storage.scope,
-            QuarantineItem.state.in_(("HELD", "MOVING", "CHECK")),
+            QuarantineItem.state.in_(("HELD", "MOVING", "CHECK", "RESTORING")),
         )
         .order_by(QuarantineItem.created.desc(), QuarantineItem.id.desc())
     )
@@ -269,7 +272,11 @@ def quarantine_list(
     items = []
     for item in entries.offset(offset).limit(page_size):
         # An interrupted move can be recovered only when its reserved copy verifies.
-        status = storage.inspect(item) if item.state != "CHECK" else "RESTORE_CHECK"
+        status = (
+            storage.inspect(item)
+            if item.state not in ("CHECK", "RESTORING")
+            else "RESTORE_CHECK"
+        )
         items.append(
             {
                 "id": item.id,
@@ -294,14 +301,8 @@ RESTORE_ERRORS = {
 }
 
 
-def close_file_grants(db, actor, config, name):
-    import os
-
-    match = (
-        func.lower(Grant.resource) == name.lower()
-        if os.name == "nt"
-        else Grant.resource == name
-    )
+def close_file_grants(db, actor_id, config, name):
+    match = same_file_name(Grant.resource, name)
     grants = (
         db.query(Grant)
         .filter(
@@ -317,9 +318,34 @@ def close_file_grants(db, actor, config, name):
     for grant in grants:
         grant.active = False
         db.query(Login).filter_by(grant_id=grant.id).delete()
-        cancel(db, actor, "GRANT_REVOKED", Job.assignment == grant.id)
-        audit(db, actor.user, "GRANT_REVOKED", grant.id, reason="FILE_RESTORED")
+        cancel(db, actor_id, "GRANT_REVOKED", Job.assignment == grant.id)
+        audit(db, actor_id, "GRANT_REVOKED", grant.id, reason="FILE_RESTORED")
     return len(grants)
+
+
+def reconcile_restores(db, config, registry):
+    # Only called at local startup, before serving requests. A recovery never
+    # replays a filesystem operation or overwrites an existing file.
+    tool = registry.tools.get("files.delete")
+    if not isinstance(tool, DeleteTool):
+        return
+    storage = tool.storage
+    for item in db.query(QuarantineItem).filter_by(
+        scope=storage.scope, state="RESTORING"
+    ):
+        state = storage.inspect(item)
+        if state in ("AVAILABLE", "FILE_EXISTS"):
+            item.state = "HELD"
+        else:
+            close_file_grants(db, "system", config, item.name)
+            if state == "QUARANTINE_MISSING" and storage.restored_copy_matches(item):
+                item.state = "RESTORED"
+                item.restored = now()
+            else:
+                item.state = "CHECK"
+        audit(
+            db, "system", "RESTORE_RECONCILED", item.job, item=item.id, state=item.state
+        )
 
 
 @router.post("/quarantine/{item_id}/restore")
@@ -337,19 +363,30 @@ def restore_file(
         raise HTTPException(404, "Karantina kaydı bulunamadı.")
     if item.state not in ("HELD", "MOVING"):
         raise HTTPException(409, "Bu kayıt geri yüklemeye açık değil.")
+    # Persist the access barrier first. A process crash after publication must
+    # not re-enable an older grant while recovery is pending.
+    previous = item.state
+    item.state = "RESTORING"
+    audit(db, actor.user, "RESTORE_STARTED", item.job, item=item.id)
+    db.commit()
+    config = lock(db)
+    item = db.get(QuarantineItem, item_id, populate_existing=True)
+    if not item or item.state != "RESTORING" or item.scope != storage.scope:
+        raise HTTPException(409, "Kayıt durumu değişti.")
     try:
         storage.restore(item)
     except SourceError as error:
         code = str(error)
+        item.state = previous
         if code == "RESTORE_CHECK":
             item.state = "CHECK"
-            close_file_grants(db, actor, config, item.name)
+            close_file_grants(db, actor.user, config, item.name)
         audit(db, actor.user, "RESTORE_BLOCKED", item.job, item=item.id, code=code)
         db.commit()
         raise HTTPException(
             409, RESTORE_ERRORS.get(code, "Dosya doğrulanamadı.")
         ) from None
-    revoked = close_file_grants(db, actor, config, item.name)
+    revoked = close_file_grants(db, actor.user, config, item.name)
     item.state = "RESTORED"
     item.restored = now()
     audit(db, actor.user, "FILE_RESTORED", item.job, item=item.id, revoked=revoked)
@@ -397,7 +434,7 @@ def revoke(assignment_id: str, actor=Depends(admin), db=Depends(session)):
     if not assignment:
         raise HTTPException(404, "Atama bulunamadı.")
     assignment.active = False
-    cancel(db, actor, "ASSIGNMENT_REVOKED", Job.assignment == assignment_id)
+    cancel(db, actor.user, "ASSIGNMENT_REVOKED", Job.assignment == assignment_id)
     audit(db, actor.user, "REVOKED", assignment_id)
     db.commit()
     return {"active": False}
@@ -408,7 +445,7 @@ def pause(paused: bool, actor=Depends(admin), db=Depends(session)):
     conf = lock(db)
     conf.paused = paused
     if paused:
-        cancel(db, actor, "PAUSED")
+        cancel(db, actor.user, "PAUSED")
     audit(db, actor.user, "PAUSED" if paused else "RESUMED", "installation")
     db.commit()
     return {"paused": paused}
@@ -459,7 +496,7 @@ def policy(
     config.policy += 1
     new = Policy(**{**data.model_dump(), "version": config.policy})
     db.add(new)
-    cancel(db, actor, "POLICY_CHANGED")
+    cancel(db, actor.user, "POLICY_CHANGED")
     audit(db, actor.user, "POLICY", str(config.policy), previous=data.version)
     db.commit()
     return policy_view(new)

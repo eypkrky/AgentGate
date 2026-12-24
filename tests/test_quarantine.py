@@ -336,3 +336,81 @@ def test_interrupted_move_retains_verifiable_recovery_record(removal):
     assert inventory(e)[0]["interrupted"]
     assert restore(e.admin, item).status_code == 200
     assert e.file.read_bytes() == ORIGINAL
+
+
+def test_interrupted_restore_blocks_old_grants_until_restart(removal):
+    from app.product.recovery import sweep
+
+    e = removal
+    read = grant(e)
+    job, item = remove_once(e)
+    with patch(
+        "app.product.admin.close_file_grants",
+        side_effect=RuntimeError("interrupted after move"),
+    ):
+        with pytest.raises(RuntimeError):
+            restore(e.admin, item)
+    assert item_for(e, job).state == "RESTORING"
+    assert e.file.read_bytes() == ORIGINAL
+    assert call(e, "files.read", read).status_code == 403
+    assert request_removal(e).status_code == 403
+    assert inventory(e)[0]["status"] == "RESTORE_CHECK"
+    sweep(e.sessions, e.app.state.proposals, e.app.state.registry)
+    assert item_for(e, job).state == "RESTORED"
+    assert inventory(e) == []
+    assert call(e, "files.read", read).status_code == 403
+    assert call(e, "files.read", grant(e)).status_code == 200
+    with e.sessions() as db:
+        assert (
+            db.query(Event).filter_by(ref=job, kind="RESTORE_RECONCILED").count() == 1
+        )
+
+
+def test_interrupted_before_move_is_never_auto_replayed(removal):
+    from app.product.recovery import sweep
+
+    e = removal
+    job, item = remove_once(e)
+    with patch(
+        "app.product.quarantine.Quarantine.restore",
+        side_effect=RuntimeError("interrupted before move"),
+    ):
+        with pytest.raises(RuntimeError):
+            restore(e.admin, item)
+    assert item_for(e, job).state == "RESTORING"
+    sweep(e.sessions, e.app.state.proposals, e.app.state.registry)
+    assert item_for(e, job).state == "HELD"
+    assert not e.file.exists() and held(e, job).read_bytes() == ORIGINAL
+    assert restore(e.admin, item).status_code == 200 and e.file.read_bytes() == ORIGINAL
+
+
+def test_quarantine_page_and_unknown_status_do_not_expose_content(removal):
+    e = removal
+    job, item = remove_once(e)
+    with e.sessions() as db:
+        for _ in range(21):
+            db.add(
+                QuarantineItem(
+                    id=secrets.token_hex(16),
+                    job=secrets.token_hex(16),
+                    scope=item.scope,
+                    name="missing.txt",
+                    size=10,
+                    digest="0" * 64,
+                    created=now() - 10,
+                    state="HELD",
+                )
+            )
+        db.commit()
+    assert len(inventory(e)) == 20
+    second = e.admin.get("/v1/quarantine?offset=20").json()
+    assert second["total"] == 22 and len(second["items"]) == 2
+    assert all(row["status"] == "QUARANTINE_MISSING" for row in second["items"])
+    assert e.admin.get("/v1/quarantine?offset=-1").status_code == 422
+    assert (
+        e.admin.post(
+            "/v1/quarantine/" + secrets.token_hex(16) + "/restore", json={}
+        ).status_code
+        == 404
+    )
+    assert held(e, job).read_bytes() == ORIGINAL
