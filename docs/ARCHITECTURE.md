@@ -37,6 +37,12 @@ flowchart TD
 
 `logins.grant_id` dış masaüstü oturumunu tek bir atamayla sınırlar. Önceki dış oturumların erişimi siparişlerle sınırlı kalır. Yönetici ve onay işlemleri insan oturumu gerektirir. Sunucunun dışından açılan terminaller ve doğrudan API bağlantıları bu mimarinin dışında kalır.
 
+### İçerik onayı
+
+`files.create` ve `files.update` yalnız `arguments.text` alanını kabul eder. `Tool.prepare` kapsam ve kota kontrollerinden sonra değiştirilemeyen bir [taslak](../app/product/proposals.py) üretir. Yazma araçlarının asgari kararı `APPROVAL` olmalıdır. Her onay belirli bir işin taslak kimliğine bağlanır. Onaylama ve çalıştırma ayrı işlemlerdir. İçerik veritabanına yazılmaz. Tek yerel süreç en fazla 128 etkin taslak tutar. Onay süresi beş dakikadır.
+
+`execute_write` önce kalıcı `RUNNING` kaydını alır. Son yetki kontrolü ve dosyayı yazma işlemi aynı veritabanı kilidi altında yapılır. Güncelleme sırasında eski sürüm, dosya kimliği ve tam içerik kontrol edilir. İki AgentGate işlemi aynı eski sürümün üzerine yazamaz. Dosya sistemi ile veritabanı ayrı çalışır. Sunucu yazma sırasında kesilirse işlemi otomatik olarak yinelemez. [İşletim sınırları](ACTIONS.md#dosya-yazma-denemesi) özellikle aynı dizinde dışarıdan düzenleme yapılırken önemlidir.
+
 ## Politika ve ölçüm
 
 İlk kurulumda on dakikalık pencerede 12. farklı kaynak izlemeye, 18. farklı kaynak onaya gider. 20 farklı kaynağın üzeri veya 60 çağrıdan sonraki yeni istek engellenir. Yetki eksikliği tek başına engel oluşturur. Ek risk kuralları daha sıkı bir karar üretebilir.
@@ -49,7 +55,7 @@ flowchart TD
 |---|---|
 | Uygulama ve yerel kurulum | [main.py](../app/product/main.py) · [manage.py](../app/product/manage.py) |
 | Oturum, davet ve kurumsal kimlik | [auth.py](../app/product/auth.py) · [oidc.py](../app/product/oidc.py) |
-| Araç kaydı ve masaüstü | [tools.py](../app/product/tools.py) · [desktop.py](../app/product/desktop.py) · [MCP bağlantısı](../examples/desktop_mcp.py) |
+| Araç kaydı ve masaüstü | [proposals.py](../app/product/proposals.py) · [tools.py](../app/product/tools.py) · [desktop.py](../app/product/desktop.py) · [MCP bağlantısı](../examples/desktop_mcp.py) |
 | Karar, davranış ve onay | [gateway.py](../app/product/gateway.py) · [behavior.py](../app/product/behavior.py) · [decisions.py](../app/services/decisions.py) |
 | Model ve harici istemci | [planner.py](../app/product/planner.py) · [Python örneği](../examples/request_status.py) · [MCP aracı](../examples/agentgate_mcp.py) |
 | Sipariş ve ödeme | [shop.py](../app/product/shop.py) · [source.py](../app/product/source.py) · [payments.py](../app/product/payments.py) |

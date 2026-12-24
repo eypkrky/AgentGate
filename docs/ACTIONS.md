@@ -21,6 +21,8 @@ Yönetici olarak **Kullanıcılar** bölümünden bir destek çalışanı ve ger
 | Araç | Yönetici ne seçer? | Çalışan ne görür? |
 |---|---|---|
 | `files.read` | Örneğin `ornek.txt` için süreli yetki. İstenirse her istekte ayrıca onay. | **Çalıştır** düğmesi metni bir kez gösterir. Hacim kuralları isteği onaya gönderebilir. |
+| `files.create` | Henüz bulunmayan bir ad, örneğin `rapor.txt` | Yazılacak metni önerir. Dosya mevcutsa oluşturma durur. |
+| `files.update` | Var olan dosyanın adı | Yeni metnin tamamını önerir. Onay sorumlusu iki sürümü görür. |
 | `process.run` | `python.version` veya `python.platform` | **Onay iste** düğmesi bekleyen talep oluşturur. Her istekte ayrı kişi onayı gerekir. |
 
 Dosya adı İngilizce harf veya rakamla başlamalıdır. Devamında İngilizce harf, rakam, alt çizgi ve tire kullanılabilir. Gövde en fazla 75 karakter olabilir. Yalnızca üst dizindeki `.txt` ve `.md` uzantılı, en fazla 64 KiB boyutunda UTF-8 metinler okunur. Alt dizin, bağlantı, ikili içerik ve ayrılmış aygıt adları reddedilir. Yetki dosya adına bağlıdır. Aynı adla değiştirilen metnin güncel içeriği okunur.
@@ -28,6 +30,20 @@ Dosya adı İngilizce harf veya rakamla başlamalıdır. Devamında İngilizce h
 Komutlar AgentGate sunucusunun Python sürümünü veya platform kodunu gösterir. Uygulama yolu ve parametreler sunucu kodunda sabittir. Komut satırı, çalışma dizini ve ortam değişkenleri istemciden alınmaz. Çalışma süresi dört saniye ile sınırlıdır.
 
 **Onay akışı** · Onay sorumlusu talebi açıp araç, hedef ve çalışanı doğrular. Onaydan sonra talebi başlatan çalışan veya yetkili ajan işlemi ayrıca çalıştırır. İlk istekten itibaren beş dakika geçerse yeni istek gerekir. **Geri al** açık işleri iptal eder. Başlamış bir işlemin etkilerini geri çevirmez. Araç adı, kaynak adı, karar ve zamanlar geçmişe girer. Dosya içeriği ve komut çıktısı geçmişe yazılmaz. Kaynak adında kişisel bilgi kullanmayın.
+
+### Dosya yazma denemesi
+
+1. Yönetici **Araç yetkileri → Metin dosyası oluştur → Yetki ver** yolunda ajanı ve `rapor.txt` gibi yeni bir ad seçer. Çalışan **Onay iste** ile metni yazıp **İncelemeye gönder** düğmesine basar.
+2. Ayrı bir onay sorumlusu isteği açar. Dosya adını, önerilen metnin tamamını ve çalışanın görevini kontrol ederek onaylar veya reddeder. Onay tek başına dosyayı yazmaz.
+3. Çalışan **Genel bakış → Açık talepler** bölümünü yeniler. **İncele → Onaylanan işlemi çalıştır** ile dosyayı oluşturur.
+4. Yönetici aynı ajan için bu kez **Metin dosyasını değiştir** aracına `rapor.txt` yetkisi verir. Çalışan dosyanın **tamamının** yerine geçecek metni gönderir. Eski içerik otomatik olarak çalışana veya ajana verilmez. Okumak gerekiyorsa ayrıca `files.read` yetkisi verin.
+5. Onay sorumlusu eski ve önerilen metni karşılaştırır. İlk farktan son farka kadar olan bölüm vurgulanır. Tüm metni kontrol edin. İstekten sonra dosyanın içeriği, kimliği veya sürüm bilgisi değişirse onay veya çalıştırma durur. Güncel sürümü kontrol edip yeni bir talep açın.
+
+![Mevcut metin ve yazılacak metin onaydan önce karşılaştırılır](assets/file-review.png)
+
+**İçerik ve gizlilik** · En fazla 64 KiB UTF-8 metin kabul edilir. Boş veya yalnızca boşluk içeren metin, NUL, çoğu denetim karakteri ve yön değiştirme işaretleri reddedilir. Başlangıçtaki UTF-8 BOM güncellemede korunur. Yeni satır sonları öneriden gelir. Önceki metin ve taslak yalnızca bekleyen isteği inceleme yetkisi olan onay sorumlusuna gösterilir. Talep henüz bir kişiye atanmamışsa uygun onay sorumluları inceleyebilir. Taslaklar tek yerel sunucu sürecinin belleğinde tutulur. Süre dolduğunda veya sunucu yeniden başladığında yeni bir istek gerekir. Eski sürümlerin arşivi tutulmaz.
+
+**Dosya sistemi** · Oluşturma işlemi mevcut adı değiştirmeyen sabit bağlantı desteği gerektirir. Güncelleme aynı klasörde hazırlanır ve son sürüm kontrolünden sonra tek adımda hedefin yerini alır. Geçici dosya yazma işlemi ancak onaydan sonra başlar. AgentGate kendi yazma işlemlerini sıraya koyar. Başka uygulamaların aynı dizinde yaptığı değişiklikleri kilitlemez. Son kontrol ile dosya değişimi arasında dışarıdan yazma olasılığı bulunduğundan yalnızca güvenilir bir çalışma dizini kullanın. Kesintide sonuç belirsizse önce diski kontrol edin. Kritik dosyaların yedeğini ayrı tutun.
 
 ## 3. Dış ajanı bağlayın
 
@@ -39,15 +55,15 @@ MCP istemcisinin güvenilir başlatıcısına aşağıdaki değerleri verin. Sı
 |---|---|
 | `AGENTGATE_AGENT_ID` | Ayrıntı ekranındaki ajan kimliği |
 | `AGENTGATE_ASSIGNMENT` | Aynı ekrandaki atama kimliği |
-| `AGENTGATE_TOOL` | Yetkiyle eşleşen `files.read` veya `process.run` |
+| `AGENTGATE_TOOL` | Yetkiyle eşleşen `files.read`, `files.create`, `files.update` veya `process.run` |
 | `AGENTGATE_AGENT_KEY` | Yönetici tarafından üretilen gizli ajan anahtarı |
 | `AGENTGATE_DELEGATION` | Çalışanın verdiği geçici gizli kod |
 
 Çalışma dizini proje kökü, taşıma biçimi stdio, çalıştırılabilir dosya `.venv\Scripts\python.exe`, argümanlar `-m` ve `examples.desktop_mcp`. [Örnek sunucu](../examples/desktop_mcp.py) yalnızca yerel `http://127.0.0.1:8765` adresine bağlanır. Her bağlantı tek bir atamayı kullanır. Yeni geçici kodla aracı süreci yeniden başlatın.
 
-| Parametresiz MCP çağrısı | Sonuç |
+| MCP çağrısı | Sonuç |
 |---|---|
-| `request_action` | Açık talep varsa durumunu okur. Aksi halde yeni bir talep gönderir. |
+| `request_action` | Yazma araçları yalnız `{"text":"Önerilen tam metin"}` kabul eder. Diğer araçlar parametresizdir. Açık talep varsa durumunu okur. Yeni metin için önce açık isteği sonuçlandırın. |
 | `check_action` | Son talebin durumunu okur. Çıktıyı tekrarlamaz. |
 | `execute_approved` | Son talep `READY` durumundaysa yetkiyi yeniden denetleyerek çalıştırır. Onay veremez. |
 
@@ -69,9 +85,25 @@ Destek çalışanının tarayıcı oturumu `POST /v1/agents/{agent}/delegate` i�
 
 Hedefi sunucu çözer. İstemci `task`, dosya yolu veya komut parametresi göndermez. `GET /v1/requests/{id}` durumu okur. `READY` olunca `POST /v1/requests/{id}/execute` bir defa çalıştırır. Yönetici `POST /v1/grants/{id}/revoke` ile yetkiyi kaldırır.
 
+### Yazma isteği
+
+`files.create` veya `files.update` için ilgili araç adına özel yetki oluşturun. Her iki işlemde de ayrı onay zorunludur. Gövde örneği aşağıdadır.
+
+```json
+{"agent":"<ajan kimliği>","tool":"files.update","assignment":"<güncelleme yetkisi>","arguments":{"text":"Taslak onaylandı."}}
+```
+
+Onay sorumlusu kendi oturumunda `GET /v1/requests/{id}` ile `proposal.text` ve güncellemede ayrıca `proposal.before` alanını inceler. Kararı `POST /v1/reviews/{id}/decision` yoluna iletir. Aşağıdaki `version` değeri isteğin `policy` alanından, `proposal_id` ise önizlemedeki `proposal.id` alanından alınır.
+
+```json
+{"approve":true,"reason":"VERIFIED","version":1,"proposal_id":"<önizleme kimliği>"}
+```
+
+Onaylanan işlem `POST /v1/requests/{id}/execute` ile boş bir JSON nesnesi gönderilerek bir kez çalıştırılır. Bu aşamada metin veya dosya adı gönderilemez. `FILE_EXISTS` ad çakışması, `FILE_CHANGED` geçersiz sürüm, `PROPOSAL_LOST` kaybolmuş taslak anlamına gelir. Eski isteği yeni içerikle tekrar kullanmayın.
+
 ## Yeni araç ekleme
 
 1. Güvenilir sunucu kodunda [Tool](../app/product/tools.py) tanımlayın. Benzersiz bir ad, kaynak doğrulayıcısı, asgari karar, çalıştırıcı ve sürümlü kapsam verin. Doğrulayıcı yan etkisiz olmalıdır.
 2. Aracı `create_app(..., tools=(arac,))` üzerinden kaydedin. Kapsam tanımına hedefi ve davranışı etkileyen ayarları dahil edin. Değiştirdiğinizde önceki atamalar yeniden verilmelidir.
 3. En küçük veri yanıtını döndürün. Hata mesajlarında gizli değer kullanmayın. Kayıtsız çağrı, yetki kaybı, onay, kota ve tekrarlı istekler için [test ekleyin](../tests/test_actions.py).
-4. Araç gerçek veri değişikliği yapacaksa hedef sistemde de tekrar koruması ve hata sonrası kontrol tasarlayın. Sunucunun çökmesi halinde dış sistemin yaptığı işlemi veritabanı tek başına geri alamaz. Mevcut masaüstü örnekleri yalnızca okuma ve durum tespiti yapar.
+4. Araç gerçek veri değişikliği yapacaksa hedef sistemde de tekrar koruması ve hata sonrası kontrol tasarlayın. Sunucunun çökmesi halinde dış sistemin yaptığı işlemi veritabanı tek başına geri alamaz.

@@ -10,13 +10,13 @@
   <a href="docs/README.en.md">English</a>
 </p>
 
-**AgentGate**, bağlı ajanların araç isteklerini çalıştırmadan önce denetler. Ajan bir dosya okumak, tanımlı bir komutu çalıştırmak veya sipariş durumu öğrenmek istediğinde sunucu kimliği, hedefi, süreyi ve kotayı kontrol eder. Gerektiğinde başka bir kişinin onayını bekler.
+**AgentGate**, bağlı ajanların araç isteklerini çalıştırmadan önce denetler. Sunucu işlemden önce kimliği, hedefi, süreyi ve kotayı kontrol eder. Dosya oluşturma veya değiştirme isteğinde ayrı bir kişinin yazılacak metni inceleyip onaylaması gerekir.
 
 İstekler [REST API veya MCP](docs/ACTIONS.md) üzerinden gelir. AgentGate dışında doğrudan dosyalara, terminale veya başka araçlara erişen uygulamalar bu denetimin dışında kalır. [Kıyı Kahve](docs/KIYI.md) aynı karar motorunu kullanan örnek mağazadır.
 
 <table>
-  <tr><th width="50%"><a href="docs/assets/tools.png">Araç yetkileri</a></th><th width="50%"><a href="docs/TOUR.md">Kararlar ve geçmiş</a></th></tr>
-  <tr><td width="50%"><a href="docs/assets/tools.png"><img width="100%" alt="Tek dosya için izlemeli, tek komut için onaylı erişim" src="docs/assets/tools.png"></a></td><td width="50%"><a href="docs/assets/home.png"><img width="100%" alt="120 test isteğinin sonuçları ve son işlemler" src="docs/assets/home.png"></a></td></tr>
+  <tr><th width="50%"><a href="docs/assets/file-review.png">Dosya değişikliği onayı</a></th><th width="50%"><a href="docs/TOUR.md">Kararlar ve geçmiş</a></th></tr>
+  <tr><td width="50%"><a href="docs/assets/file-review.png"><img width="100%" alt="İnceleme ekranında mevcut metin ve önerilen yeni metin" src="docs/assets/file-review.png"></a></td><td width="50%"><a href="docs/assets/home.png"><img width="100%" alt="120 test isteğinin sonuçları ve son işlemler" src="docs/assets/home.png"></a></td></tr>
 </table>
 
 ## Hangi işlemler hazır?
@@ -24,10 +24,12 @@
 | Araç | Sunucunun izin verdiği hedef | En düşük denetim |
 |---|---|---|
 | `files.read` | Ayrılmış klasörde tek bir UTF-8 metni | İzleme |
+| `files.create` | Henüz bulunmayan bir metin dosyası | Ayrı kişi onayı |
+| `files.update` | Onaya sunulan sürümü korunmuş bir metin dosyası | Ayrı kişi onayı |
 | `process.run` | Python sürümü veya işletim sistemi türü | Ayrı kişi onayı |
 | `orders.get_status` | Çalışana atanmış bir sipariş | Yetki kontrolü |
 
-Kayıtsız araçlar ve istemciden gelen ek çalıştırma parametreleri engellenir. [Yeni araç ekleme](docs/ACTIONS.md#yeni-araç-ekleme) sunucu tarafında yapılır.
+[Dosya yazma denemesi](docs/ACTIONS.md#dosya-yazma-denemesi) için her araca ayrı yetki verin. Hedefi yönetici belirler. Ajan yalnızca metni önerebilir. Kayıtsız araçlar ve tanımsız parametreler engellenir. [Yeni araç ekleme](docs/ACTIONS.md#yeni-araç-ekleme) sunucu tarafında yapılır.
 
 ### Örnek karar dağılımı · Kıyı Kahve
 

@@ -8,13 +8,13 @@ Bu sayfa yerel sürümün ölçümlerini ve bunların nasıl tekrarlanacağını
 
 | Kontrol | Sonuç | Denenen kapsam |
 |---|---|---|
-| Yerel Python paketi | 156 test geçti | Windows, Python 3.11, geçici veritabanları |
-| PostgreSQL 16.2 | 14 seçili test geçti | Araç yetkisi, onay, eski sipariş oturumu ve MCP bağlantısı. Masaüstü tanımları test uygulamasına ayrıca verildi. |
+| Yerel Python paketi | 170 test geçti | Windows, Python 3.11, geçici veritabanları |
+| PostgreSQL 16.2 | 16 seçili test geçti | Dosya oluşturma, güncelleme, çakışan istekler ve MCP bağlantısı. Masaüstü tanımları test uygulamasına ayrıca verildi. |
 | Edge | Dosya ve komut akışları geçti | Yönetici, destek çalışanı ve inceleyici ayrı oturumlarda. Yetki verme, geri alma, geçici kod, hedefi inceleme ve tek seferlik çalıştırma. |
-| MCP stdio | İki çağrı başarıyla sonuçlandı | Örnek metin ve Python platformu. Ek parametre reddedildi. Bekleyen iş onaysız çalışmadı. Sonuç geçmişten tekrar okunamadı. |
+| MCP stdio | Dosya işlemleri ve komut denendi | Okuma, oluşturma, güncelleme ve Python platformu. Ek parametre reddedildi. Bekleyen iş onaysız çalışmadı. Sonuç geçmişten tekrar okunamadı. |
 | Kıyı Kahve | 120 istek, 40 engel | Yedekten dönüş doğrulandı. Önceki oturum reddedildi. |
 
-PostgreSQL seçkisi, yerel paketteki kontrollerin farklı bir veritabanındaki tekrarıdır. Bu seçkiden sonra eklenen takvim örneği yalnız yerel pakette çalıştırıldı. Takvim aracı testte tanımlanan bir işlevdir. Ürün herhangi bir takvim hesabına bağlanmaz.
+PostgreSQL seçkisi, yerel paketteki kontrollerin farklı bir veritabanındaki tekrarıdır. Takvim örneği yalnız yerel pakette çalıştırıldı. Takvim aracı testte tanımlanan bir işlevdir. Ürün herhangi bir takvim hesabına bağlanmaz.
 
 ### Gerçek modelle bağlantı denemesi
 
@@ -27,6 +27,12 @@ Geçici bir test istemcisi, yerel Gemma 4 12B modeline tek atamaya bağlı MCP a
 | Atanan Python platform bilgisini göster. | Model işlem istedi. Sunucu onaydan önce çalıştırmadı. Ayrı hesap onayladıktan sonra `win32` döndü. |
 
 Bu üç örnek bağlantıyı sınar. Model doğruluğu veya başka masaüstü ajanlarının kapsanması hakkında genelleme yapılamaz. Otomatik test paketi model ağırlıklarını gerektirmez. [Masaüstü rehberi](ACTIONS.md) ile [MCP testleri](../tests/test_desktop_mcp.py) bağlantıyı ve yetki sınırlarını açıklar.
+
+### Dosya yazma ve değiştirme
+
+[Dosya testleri](../tests/test_file_actions.py) diskteki gerçek içerikleri kontrol eder. Onay öncesi yazma, farklı metinle çalıştırma, bağlantı hedefleri, geçersiz UTF-8, yetki kaybı, yarım kalan yazmalar ve eski sürüme dayalı güncellemeler sınandı. Aynı sürüm için iki onaylı güncelleme aynı anda gönderildiğinde yalnızca biri başarılı oldu. [MCP testleri](../tests/test_desktop_mcp.py) yazma aracı çağrılarının yalnızca metin alabildiğini denetler.
+
+Geçici bir istemciyle yapılan ayrı bir denemede yerel Gemma 4, iki Türkçe talep için sırasıyla `files.create` ve `files.update` yetkilerine bağlanan MCP çağrılarını ve metni üretti. Her adımda tek araç yetkisi sunuldu. Betik, ikinci bir test hesabıyla önizlemeyi kontrol edip onayladı. Dosyada önce “Taslak inceleme bekliyor.” ardından “Taslak onaylandı.” görüldü. Edge'de üçüncü değişiklik elle yürütülen akışı taklit eden bir tarayıcı testiyle reddedildi. Dosyanın önceki içeriği korundu. Bu deneme tek başına modelin birden fazla araç arasındaki seçim başarısını ölçmez.
 
 ## 0.4 sürümündeki ölçümler
 
