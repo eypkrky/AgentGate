@@ -30,6 +30,14 @@ $env:AGENTGATE_DB = "sqlite:///.local/restored-01.db"
 .\AgentGate.bat
 ```
 
+### Dosya sürümlerini koruma
+
+Yerel sunucuyu durdurun. Veritabanını ve ona bağlı `.files` klasörünü aynı anda yedekleyin. Gizli `.versions` ve `.quarantine` dizinlerini dahil edin. Sürüm kopyaları düz metindir. Çalışma alanını ve yedekleri yalnız güvenilen işletim sistemi hesaplarına açın. Ajanın bu dizine bağımsız işletim sistemi erişimi varsa panel kısıtları o erişimi engelleyemez.
+
+`maintain` sürüm kayıtlarını ve dosyalarını silmez. Her sürüm tam kopya olduğundan disk kullanımını izleyin. Eski bir kopyanın elle silinmesi veya değiştirilmesi doğrulamayı bozabilir. Çalışma alanı kimliği fiziksel klasöre bağlıdır. Farklı bir dizine çıkartılan yedekte eski kayıtlar otomatik bağlanmaz.
+
+Kesinti sonrasında aynı çalışma alanıyla yeniden başlatın. **Denetim** ve **Sürüm geçmişi** kayıtlarını diskteki sonuçla karşılaştırın. Yarım kalan bir geri almada eski ajan yetkileri tedbiren kapanır. Yeni yetki vermeden önce dosyayı doğrulayın. Depolama hatasından sonra kalmış arşiv kopyalarını ve kayıtları incelemeden silmeyin.
+
 ### Karantina kayıtları
 
 Yerel çalışma alanının `.quarantine/<kayıt kimliği>/original` dizin yolunda tutulan dosya özgün içeriği taşır. Dosyalar şifrelenmiş bir kasada tutulmaz. Yönetici, dosya alanını ve üst dizinlerini güvenilmeyen hesaplara kapatmalıdır. Sunucuyu durdurduktan sonra dosya alanını gizli alt dizinlerle birlikte ve veritabanını aynı zamana ait bir yedek olarak koruyun. Veritabanı yedeği tek başına bu içerikleri geri getirmez. Alan kimliği fiziksel klasöre bağlıdır. Farklı bir klasöre kopyalanan yedek eski yetkileri veya karantina kayıtlarını kendiliğinden etkinleştirmez.
@@ -51,7 +59,7 @@ docker compose ps
 
 `checks.prepare_compose` mevcut sırların üzerine yazmaz. `.private/db_password` veritabanı kurulumu, `.private/runtime_password` kısıtlı uygulama hesabı içindir. İkisini ayrı koru. `.private/runtime.env` yalnızca çalışma ayarları ve gerekli sırlar içindir. Yönetici parolasını veya DB yönetici anahtarını buraya koyma. Yerel dosya bağlantısı için girdiyi `.private/source/orders.csv` olarak koyup `runtime.env` dosyasına `AGENTGATE_ORDERS_FILE=/srv/inputs/orders.csv` ekle. Docker Desktop dosya paylaşma izinlerini ve Linux üzerindeki kullanıcı eşlemesini ayrıca doğrula. Bir yetki hatasını dosyaları herkese okunur yaparak çözme.
 
-Kurulum komutu başlatılmadan önce aynı terminalde `AGENTGATE_STORE` ayarlanmalı. Kıyı için `$env:AGENTGATE_STORE="kiyi"` kullan. Var olan sunucuda yeni izinler ve `0009_quarantine` geçişine kadar tüm şema değişiklikleri için yedekten sonra web hizmetini durdurup kurulum rolüyle `docker compose run --rm setup migrate` çalıştır. `AGENTGATE_ORIGIN` ile `AGENTGATE_MODEL_URL` Compose tarafından ortamdan alınır. Konteynerde 127.0.0.1 yalnız o konteyneri ifade eder. Ayrı sunucudaki modele erişim için kurum ağı, HTTPS adresi, erişim kontrolü ve açık izin gerekir. Container çalışırken yerel başlatıcı aynı portu kullanamaz.
+Kurulum komutu başlatılmadan önce aynı terminalde `AGENTGATE_STORE` ayarlanmalı. Kıyı için `$env:AGENTGATE_STORE="kiyi"` kullan. Var olan sunucuda yeni izinler ve `0010_file_versions` geçişine kadar tüm şema değişiklikleri için yedekten sonra web hizmetini durdurup kurulum rolüyle `docker compose run --rm setup migrate` çalıştır. `AGENTGATE_ORIGIN` ile `AGENTGATE_MODEL_URL` Compose tarafından ortamdan alınır. Konteynerde 127.0.0.1 yalnız o konteyneri ifade eder. Ayrı sunucudaki modele erişim için kurum ağı, HTTPS adresi, erişim kontrolü ve açık izin gerekir. Container çalışırken yerel başlatıcı aynı portu kullanamaz.
 
 Yükseltmeden önce yedek al. Test ortamında `docker compose run --rm setup migrate` ile şema geçişini dene. Çalışma hesabı denetim tablosunda yalnız okuma ve ekleme yapabilmeli. `docker compose stop` servisleri durdurur. Veri alanlarını silme. Çalışma rolü parolasının çevrilmesi veritabanı yöneticisinin kontrollü değişikliğini gerektirir.
 

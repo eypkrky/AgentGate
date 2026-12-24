@@ -43,6 +43,12 @@ flowchart TD
 
 `execute_write` önce kalıcı `RUNNING` kaydını alır. Son yetki kontrolü ve dosyayı yazma işlemi aynı veritabanı kilidi altında yapılır. Güncelleme sırasında eski sürüm, dosya kimliği ve tam içerik kontrol edilir. İki AgentGate işlemi aynı eski sürümün üzerine yazamaz. Dosya sistemi ile veritabanı ayrı çalışır. Sunucu yazma sırasında kesilirse işlemi otomatik olarak yinelemez. [İşletim sınırları](ACTIONS.md#dosya-yazma-denemesi) özellikle aynı dizinde dışarıdan düzenleme yapılırken önemlidir.
 
+### Dosya sürümleri
+
+[Sürüm arşivi](../app/product/versions.py) işlemle birlikte `PENDING` kayıtlarını ayırır. `file_versions` tablosunda çalışma alanı, dosya adı, sürüm dizisi, sıra numarası, içerik özeti ve işlem kimliği bulunur. Metinler rastgele kimlikli dosyalarda saklanır. Yazılacak sürüm diske kaydedilip okunarak doğrulanır. Eski içerik için doğrulanmış bir kopya gerekir. İlk düzenleme bu kopyayı oluşturur. Hedefteki sonuç doğrulanınca kayıtlar `READY` olur. Başarısız girişimler sürüm listesine girmez.
+
+[Yönetici API’si](../app/product/version_api.py) güncel kimliği, dosya özelliklerini, içeriğin SHA-256 özetini ve iki kaydın aynı dosya geçmişinden geldiğini denetler. `ROLLBACK` kaydı kaynak sürümün kimliğini taşır. Kalıcı işlem kaydı, dosyanın yayımlanmasıyla eski ajan yetkilerinin kapatılması arasında bir kesinti olsa bile erişimi durdurur. Başlangıçta bekleyen kayıtlar diskteki sonuçla karşılaştırılır. Kurtarma sırasında tekrar yazma yapılmaz.
+
 ### Karantina kaydı
 
 [Dosya karantinası](../app/product/quarantine.py) ayrı bir `files.delete` yetkisi kullanır. İnceleme için anlık sürüm bellekte tutulur. Onay ve çalıştırma sırasında dosyanın kimliği ve baytları tekrar karşılaştırılır. Her sürüme rastgele bir kayıt kimliği ayrılır. `quarantine_items` tablosunda dosya adı, SHA-256 özeti, boyut, zaman, çalışma alanı ve işlem kimliği saklanır. İçerik ayrılmış alt klasörde kalır.

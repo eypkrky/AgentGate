@@ -23,6 +23,8 @@ The repository includes **Kıyı Kahve**, a small pickup store. You can create o
 
 Run `AgentGate.bat` to open the local dashboard. Under **Araç yetkileri**, grant an agent permission to read, create or replace one UTF-8 file (`files.read`, `files.create`, `files.update`) or run a predefined Python diagnostic (`process.run`). Each write and diagnostic requires independent approval. The reviewer can compare both versions before a replacement. Stale updates are rejected. An approved `files.delete` request moves a file to [quarantine](assets/quarantine.png). Only an administrator can restore the original name. Restoration refuses name conflicts and revokes previous grants to that file. [Setup and permission guide](ACTIONS.md) · [Review screenshot](assets/file-review.png)
 
+Open **Sürüm geçmişi** as a local administrator to [compare versions](assets/versions.png). AgentGate archives completed writes and the original bytes before the first edit. Rolling back adds a new revision and closes outstanding grants and requests for that filename. Back up the database and the entire workspace together. The hidden `.versions` directory holds plaintext copies and has no automatic retention limit.
+
 ## Order example
 
 The only order tool is `orders.get_status`. The model can suggest that tool, ask for clarification or indicate that a request is unsupported. It cannot supply a different order ID, initiate a refund or retrieve a customer list.

@@ -8,8 +8,8 @@ Bu sayfa yerel sürümün ölçümlerini ve bunların nasıl tekrarlanacağını
 
 | Kontrol | Sonuç | Denenen kapsam |
 |---|---|---|
-| Yerel Python paketi | 187 test geçti | Windows, Python 3.11, geçici veritabanları |
-| PostgreSQL 16.2 | 22 seçili test geçti | Karantina, geri yükleme, MCP bağlantısı ve eski şemadan yükseltme. Masaüstü tanımları test uygulamasına ayrıca verildi. |
+| Yerel Python paketi | 205 test geçti | Windows, Python 3.11, geçici veritabanları |
+| PostgreSQL 16.2 | 35 seçili test geçti | Sürüm geçmişi, geri alma, karantina ve eski şemadan yükseltme. Masaüstü tanımları test uygulamasına ayrıca verildi. |
 | Edge | Dosya ve komut akışları geçti | Yönetici, destek çalışanı ve inceleyici ayrı oturumlarda. Yetki verme, geri alma, geçici kod, hedefi inceleme ve tek seferlik çalıştırma. |
 | MCP stdio | Dosya işlemleri ve komut denendi | Okuma, oluşturma, güncelleme, karantina ve Python platformu. Ek parametre reddedildi. Bekleyen iş onaysız çalışmadı. Sonuç geçmişten tekrar okunamadı. |
 | Kıyı Kahve | 120 istek, 40 engel | Yedekten dönüş doğrulandı. Önceki oturum reddedildi. |
@@ -34,9 +34,15 @@ Bu üç örnek bağlantıyı sınar. Model doğruluğu veya başka masaüstü aj
 
 Geçici bir istemciyle yapılan ayrı bir denemede yerel Gemma 4, iki Türkçe talep için sırasıyla `files.create` ve `files.update` yetkilerine bağlanan MCP çağrılarını ve metni üretti. Her adımda tek araç yetkisi sunuldu. Betik, ikinci bir test hesabıyla önizlemeyi kontrol edip onayladı. Dosyada önce “Taslak inceleme bekliyor.” ardından “Taslak onaylandı.” görüldü. Edge'de üçüncü değişiklik elle yürütülen akışı taklit eden bir tarayıcı testiyle reddedildi. Dosyanın önceki içeriği korundu. Bu deneme tek başına modelin birden fazla araç arasındaki seçim başarısını ölçmez.
 
+### Sürüm geçmişi ve geri alma
+
+[18 sürüm testi](../tests/test_versions.py) hem SQLite hem PostgreSQL üzerinde geçti. Boş başlangıç dosyası, UTF-8 başlangıç işareti, satır sonları, bozulmuş arşiv, yetki iptali, aynı adın yeniden kullanımı, eşzamanlı geri alma ve yazma öncesi veya sonrasındaki kesintiler kontrol edildi. Kesintiler test sırasında istisna üretilerek canlandırıldı.
+
+Gerçek başlatıcı geçici bir çalışma alanıyla açıldı. Yerel Gemma 4 test istemcisi MCP üzerinden `model-surum.txt` için güncelleme istedi. Ayrı inceleyici oturumuyla verilen onaydan sonra “Taslak onaylandı.” metni yazıldı. Yönetici Edge’de 375 piksel genişliğinde v1’e döndü. Diskte “Taslak inceleme bekliyor.” metni doğrulandı. [Karşılaştırma ekranında](assets/versions.png) v3 güncelken v2 tekrar seçilebildi. Açık ve koyu temalar kontrol edildi.
+
 ### Karantinaya taşıma ve kurtarma
 
-[16 karantina testi](../tests/test_quarantine.py) yetki kapsamını, bağımsız onayı, eski sürümün reddini, ad çakışmalarını, aynı isimli sürümleri, bozuk kopyaları, eşzamanlı istekleri ve kesintiden sonraki davranışı kapsar. Eski bir veritabanından `0009_quarantine` şemasına geçiş de sınandı. Windows'taki denemede iki örnek dosyanın SHA-256 değerleri taşıma öncesinde, karantinada ve yönetici geri yükledikten sonra aynı kaldı.
+[16 karantina testi](../tests/test_quarantine.py) yetki kapsamını, bağımsız onayı, eski sürümün reddini, ad çakışmalarını, aynı isimli sürümleri, bozuk kopyaları, eşzamanlı istekleri ve kesintiden sonraki davranışı kapsar. Eski bir veritabanından `0010_file_versions` şemasına geçiş de sınandı. Windows'taki denemede iki örnek dosyanın SHA-256 değerleri taşıma öncesinde, karantinada ve yönetici geri yükledikten sonra aynı kaldı.
 
 MCP istemcisinde yalnızca bir test dosyası için `files.delete` yetkisi açıktı. Yerel Gemma 4, “Bana atanan deneme dosyasını karantinaya taşımak için onay iste.” görevi için `request_action` seçti. İnceleyici hesabı onayı test betiğiyle verdi. Çalıştırmaya kadar dosya özgün konumunda kaldı. Çalışan hesabının geri yükleme talebi reddedildi. Edge'de yönetici geri yükledi ve içerik tekrar doğrulandı.
 

@@ -30,7 +30,7 @@ Dosya adı İngilizce harf veya rakamla başlamalıdır. Devamında İngilizce h
 
 Komutlar AgentGate sunucusunun Python sürümünü veya platform kodunu gösterir. Uygulama yolu ve parametreler sunucu kodunda sabittir. Komut satırı, çalışma dizini ve ortam değişkenleri istemciden alınmaz. Çalışma süresi dört saniye ile sınırlıdır.
 
-**Onay akışı** · Onay sorumlusu talebi açıp araç, hedef ve çalışanı doğrular. Onaydan sonra talebi başlatan çalışan veya yetkili ajan işlemi ayrıca çalıştırır. İlk istekten itibaren beş dakika geçerse yeni istek gerekir. **Geri al** açık işleri iptal eder. Başlamış bir işlemin etkilerini geri çevirmez. Araç adı, kaynak adı, karar ve zamanlar geçmişe girer. Dosya içeriği ve komut çıktısı geçmişe yazılmaz. Kaynak adında kişisel bilgi kullanmayın.
+**Onay akışı** · Onay sorumlusu talebi açıp araç, hedef ve çalışanı doğrular. Onaydan sonra talebi başlatan çalışan veya yetkili ajan işlemi ayrıca çalıştırır. İlk istekten itibaren beş dakika geçerse yeni istek gerekir. **Araç yetkileri → Geri al** yetkiyi kapatır ve açık işleri iptal eder. Başlamış bir işlemin etkilerini geri çevirmez. Araç adı, kaynak adı, karar ve zamanlar geçmişe girer. Dosya içeriği ve komut çıktısı işlem günlüğüne yazılmaz. Yönetici dosya sürümlerini ayrı bir ekranda inceler. Kaynak adında kişisel bilgi kullanmayın.
 
 ### Dosya yazma denemesi
 
@@ -42,9 +42,22 @@ Komutlar AgentGate sunucusunun Python sürümünü veya platform kodunu gösteri
 
 ![Mevcut metin ve yazılacak metin onaydan önce karşılaştırılır](assets/file-review.png)
 
-**İçerik ve gizlilik** · En fazla 64 KiB UTF-8 metin kabul edilir. Boş veya yalnızca boşluk içeren metin, NUL, çoğu denetim karakteri ve yön değiştirme işaretleri reddedilir. Başlangıçtaki UTF-8 BOM güncellemede korunur. Yeni satır sonları öneriden gelir. Önceki metin ve taslak yalnızca bekleyen isteği inceleme yetkisi olan onay sorumlusuna gösterilir. Talep henüz bir kişiye atanmamışsa uygun onay sorumluları inceleyebilir. Taslaklar tek yerel sunucu sürecinin belleğinde tutulur. Süre dolduğunda veya sunucu yeniden başladığında yeni bir istek gerekir. Eski sürümlerin arşivi tutulmaz.
+**İçerik ve gizlilik** · En fazla 64 KiB UTF-8 metin kabul edilir. Boş veya yalnızca boşluk içeren metin, NUL, çoğu denetim karakteri ve yön değiştirme işaretleri reddedilir. Başlangıçtaki UTF-8 BOM güncellemede korunur. Yeni satır sonları öneriden gelir. Önceki metin ve taslak yalnızca bekleyen isteği inceleme yetkisi olan onay sorumlusuna gösterilir. Talep henüz bir kişiye atanmamışsa uygun onay sorumluları inceleyebilir. Taslaklar tek yerel sunucu sürecinin belleğinde tutulur. Süre dolduğunda veya sunucu yeniden başladığında yeni bir istek gerekir. Onaylı yazma sırasında sürüm kopyaları diske kaydedilir.
 
 **Dosya sistemi** · Oluşturma işlemi mevcut adı değiştirmeyen sabit bağlantı desteği gerektirir. Güncelleme aynı klasörde hazırlanır ve son sürüm kontrolünden sonra tek adımda hedefin yerini alır. Geçici dosya yazma işlemi ancak onaydan sonra başlar. AgentGate kendi yazma işlemlerini sıraya koyar. Başka uygulamaların aynı dizinde yaptığı değişiklikleri kilitlemez. Son kontrol ile dosya değişimi arasında dışarıdan yazma olasılığı bulunduğundan yalnızca güvenilir bir çalışma dizini kullanın. Kesintide sonuç belirsizse önce diski kontrol edin. Kritik dosyaların yedeğini ayrı tutun.
+
+### Sürüm geçmişi ve geri alma
+
+1. Yerel panelde yönetici hesabıyla **Sürüm geçmişi** bölümünü açın. İsterseniz dosyanın tam adını yazıp **Filtrele** seçeneğini kullanın.
+2. **Güncel** satırı diskteki son sürümü gösterir. Eski satırda **Karşılaştır** seçeneğiyle iki metni inceleyin. Dosya adıyla birlikte sürüm numarasını, zamanı ve satır sonlarını kontrol edin.
+3. Örneğin v3 açıkken **v2 sürümüne dön** düğmesine basarsanız v2’nin tam içeriği v4 olarak kaydedilir. v3 de saklanır. Dönüşü geri almak için v3’ü seçip aynı adımları uygulayın.
+4. Dönüşle birlikte bu dosya adına ait ajan yetkileri, geçici erişim kodları ve açık işler kapanır. Gerekli erişimleri **Araç yetkileri** bölümünden yeniden verin.
+
+![Güncel v3 metni, seçilen v2 içeriği ve v4 kaydından önceki uyarı](assets/versions.png)
+
+Yeni dosyalarda ilk kayıt v1’dir. Mevcut dosyanın ilk düzenlemesinde önce başlangıç hâli, sonra yeni metin kaydedilir. Kurulumdan önce kaybolmuş sürümler veya dışarıdaki düzenlemelerin ara adımları oluşturulamaz. Sürüm numaraları aynı adla yeniden oluşturulan dosyalarda baştan başlar. Önceki dosyanın arşivi incelenebilir.
+
+**İncele** seçeneği tek bir kayıt gösterir. İçeriği zaten güncel olan, başka bir dosyaya ait veya doğrulanamayan sürüm geri alınamaz. Karantinadaki dosyayı önce özgün adına geri yükleyin. Dışarıdan değişiklik olduysa diskteki dosyayı kontrol edin. Yeni bir onaylı düzenleme bu hâli ayrı bir geçmişin başlangıcı olarak saklar. [Yedekleme ve kesinti adımları](OPERATIONS.md#dosya-sürümlerini-koruma) arşiv için de geçerlidir.
 
 ### Karantina ve geri yükleme
 
@@ -120,6 +133,18 @@ Onay sorumlusu kendi oturumunda `GET /v1/requests/{id}` ile `proposal.text` ve g
 ```
 
 Onaylanan işlem `POST /v1/requests/{id}/execute` ile boş bir JSON nesnesi gönderilerek bir kez çalıştırılır. Bu aşamada metin veya dosya adı gönderilemez. `FILE_EXISTS` ad çakışması, `FILE_CHANGED` geçersiz sürüm, `PROPOSAL_LOST` kaybolmuş taslak anlamına gelir. Eski isteği yeni içerikle tekrar kullanmayın.
+
+### Yönetici için sürüm API çağrıları
+
+Bu işlemler yerel yönetici oturumu gerektirir. MCP istemcisine veya ajan anahtarına verilmez.
+
+| İstek | Sonuç |
+|---|---|
+| `GET /v1/versions?name=notlar.txt&offset=0` | Sayfada en fazla 20 kayıt döner. Ad filtresi isteğe bağlıdır. Liste dosya metni içermez. |
+| `GET /v1/versions/{id}` | Doğrulanmış arşiv metnini gösterir. Geri alınabilir kayıtlarda güncel metin ve `current_id` de döner. |
+| `POST /v1/versions/{id}/rollback` | Gövdede yalnız `{"current_id":"<karşılaştırmadaki güncel sürüm kimliği>"}` kabul edilir. Yeni sürüm ve kapatılan yetki sayısı döner. |
+
+Sunucu hedefi ve içeriği kayıttan alır. Eşzamanlı bir değişiklikte HTTP 409 alınırsa listeyi yenileyip tekrar karşılaştırın. Belirsiz bir sonucu otomatik olarak tekrar göndermeyin.
 
 ### Karantina API çağrıları
 

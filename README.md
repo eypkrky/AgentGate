@@ -32,6 +32,8 @@
 
 [Dosya yazma denemesi](docs/ACTIONS.md#dosya-yazma-denemesi) için her araca ayrı yetki verin. Hedefi yönetici belirler. Ajan yazılacak metni önerebilir. [Karantinaya alınan dosyaları](docs/ACTIONS.md#karantina-ve-geri-yükleme) yalnızca yönetici geri yükleyebilir. Kayıtsız araçlar ve tanımsız parametreler engellenir. [Yeni araç ekleme](docs/ACTIONS.md#yeni-araç-ekleme) sunucu tarafında yapılır.
 
+Yönetici [Sürüm geçmişi](docs/ACTIONS.md#sürüm-geçmişi-ve-geri-alma) ekranında güncel metni eski bir kopyayla karşılaştırıp önceki içeriğe dönebilir. Geri alma yeni bir sürüm oluşturur ve o dosyaya verilmiş eski ajan yetkilerini kapatır. [Karşılaştırma ekranını görün](docs/assets/versions.png).
+
 ### Örnek karar dağılımı · Kıyı Kahve
 
 | Karar | Sunucunun yaptığı işlem | Adet |
