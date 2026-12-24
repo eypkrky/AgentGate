@@ -14,7 +14,7 @@ from app.services.decisions import Control
 from .desktop import Snapshot, linked, snapshot, text_name, text_root, verify_previous
 from .proposals import Proposal
 from .source import SourceError
-from .store import QuarantineItem, audit
+from .store import FileVersion, QuarantineItem, audit
 from .tools import Tool
 
 
@@ -23,18 +23,28 @@ def same_file_name(column, name):
     return func.lower(column) == name.lower() if os.name == "nt" else column == name
 
 
-def restore_pending(db, grant):
-    if not grant.tool.startswith("files."):
-        return False
+def restoring(db, name):
     return (
         db.query(QuarantineItem.id)
         .filter(
             QuarantineItem.state == "RESTORING",
-            same_file_name(QuarantineItem.name, grant.resource),
+            same_file_name(QuarantineItem.name, name),
+        )
+        .first()
+        is not None
+        or db.query(FileVersion.id)
+        .filter(
+            FileVersion.kind == "ROLLBACK",
+            FileVersion.state == "PENDING",
+            same_file_name(FileVersion.name, name),
         )
         .first()
         is not None
     )
+
+
+def restore_pending(db, grant):
+    return grant.tool.startswith("files.") and restoring(db, grant.resource)
 
 
 @dataclass(frozen=True)

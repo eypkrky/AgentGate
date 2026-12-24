@@ -28,7 +28,8 @@ const mark = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3L35 9V20
 const brand = '<div class="brand">'+mark+'AgentGate</div>'
 const pill = (code,label) => '<span class="pill '+esc(code)+'">'+esc(label||status[code]||code)+'</span>'
 const button = (action,label,id="",cls="ghost") => '<button type="button" class="'+cls+'" data-act="'+action+'" data-id="'+esc(id)+'">'+esc(label)+'</button>'
-Object.assign(status,{FILE_VERSION:"Dosya sürümü kaydedildi",FILE_QUARANTINED:"Dosya karantinaya taşındı",FILE_RESTORED:"Dosya geri yüklendi",RESTORE_BLOCKED:"Geri yükleme durduruldu",RESTORE_STARTED:"Geri yükleme başladı",RESTORE_RECONCILED:"Yarım kalan geri yükleme kontrol edildi"})
+Object.assign(status,{ROLLBACK_STARTED:"Sürüme dönüş başladı",ROLLBACK_BLOCKED:"Sürüme dönüş durduruldu",
+  FILE_ROLLED_BACK:"Önceki sürüme dönüldü",VERSION_RECONCILED:"Yarım kalan sürüm kontrol edildi",FILE_VERSION:"Dosya sürümü kaydedildi",FILE_QUARANTINED:"Dosya karantinaya taşındı",FILE_RESTORED:"Dosya geri yüklendi",RESTORE_BLOCKED:"Geri yükleme durduruldu",RESTORE_STARTED:"Geri yükleme başladı",RESTORE_RECONCILED:"Yarım kalan geri yükleme kontrol edildi"})
 Object.assign(messages,{
   VERSION_UNAVAILABLE:"Sürüm arşivi doğrulanamadı.",VERSION_MODIFIED:"Sürüm kopyası değişmiş.",VERSION_UNSAFE:"Sürüm klasörü güvenli değil.",
  FILE_DELETE:"Dosyanın karantinaya taşınması için ayrı onay gerekiyor.",

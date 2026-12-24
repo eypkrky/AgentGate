@@ -13,7 +13,7 @@ from .auth import Body, admin, human, session
 from .behavior import control
 from .gateway import summary
 from .planner import choices
-from .quarantine import DeleteTool, same_file_name
+from .quarantine import DeleteTool, restoring, same_file_name
 from .shop import SHOP, Purchase
 from .source import SourceError
 from .store import (
@@ -362,7 +362,7 @@ def restore_file(
     item = db.get(QuarantineItem, item_id)
     if not item or item.scope != storage.scope:
         raise HTTPException(404, "Karantina kaydı bulunamadı.")
-    if item.state not in ("HELD", "MOVING"):
+    if item.state not in ("HELD", "MOVING") or restoring(db, item.name):
         raise HTTPException(409, "Bu kayıt geri yüklemeye açık değil.")
     # Persist the access barrier first. A process crash after publication must
     # not re-enable an older grant while recovery is pending.

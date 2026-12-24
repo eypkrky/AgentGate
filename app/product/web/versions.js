@@ -1,8 +1,10 @@
 "use strict"
 
 let versionFilter=""
-const versionKinds={BASE:"İlk düzenleme öncesi",CREATE:"Oluşturuldu",UPDATE:"Düzenlendi"}
+const versionKinds={ROLLBACK:"Geri alındı",BASE:"İlk düzenleme öncesi",CREATE:"Oluşturuldu",UPDATE:"Düzenlendi"}
 const versionStates={
+ READ_ONLY:["APPROVAL","Salt okunur","Dosyaya yazma izni yok."],
+ BUSY:["APPROVAL","İşlem sürüyor","Geri yükleme tamamlandığında listeyi yenileyin."],
  CURRENT:["SUCCESS","Güncel","Dosyanın çalışma alanındaki son sürümü."],
  AVAILABLE:["MONITOR","Önceki sürüm","Vurgulanan bölümleri karşılaştırın."],
  IDENTICAL:["SUCCESS","Aynı içerik","Bu sürüm güncel dosyayla birebir aynı."],
@@ -43,8 +45,19 @@ async function versionAction(action,id){
   const v=await api("versions/"+id)
   const [kind,label,note]=versionStates[v.status]
   const title=v.name+" · v"+v.number
+  const controls=v.current_id?'<div class="quarantineNotice">v'+v.number+' içeriği v'+(v.current_number+1)+
+   ' olarak kaydedilecek. Güncel sürüm korunacak. Bu dosyanın eski ajan yetkileri kapatılacak ve açık istekleri iptal edilecek.</div>'+
+   button("versionUndo","v"+v.number+" sürümüne dön",v.id+"/"+v.current_id,""):""
   const preview=proposalView(v.preview,"Arşiv · v"+v.number,"Güncel · v"+v.current_number)
   return dialog(title,'<div class="row">'+pill(kind,label)+'<small>'+fmt(v.created)+' · '+versionKinds[v.kind]+
-   '</small></div><p>'+esc(note)+'</p>'+preview)
+   '</small></div><p>'+esc(note)+'</p>'+preview+controls)
+ }
+ if(action==="versionUndo"){
+  const [target,current]=id.split("/")
+  const restored=await api("versions/"+target+"/rollback",{current_id:current})
+  $("detail").close()
+  offset=0
+  await refresh()
+  toast(restored.name+" için v"+restored.number+" oluşturuldu. Kapatılan yetki sayısı "+restored.revoked+".")
  }
 }

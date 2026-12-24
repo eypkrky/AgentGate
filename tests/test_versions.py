@@ -3,14 +3,14 @@
 from unittest.mock import patch
 
 import pytest
+from test_actions import call, delegated, grant, review_as
 from test_actions import desktop as desktop
-from test_actions import review_as
 from test_file_actions import approve, change, execute, propose
 from test_file_actions import creator as creator
 from test_file_actions import updater as updater
 from test_workspace import env as env
 
-from app.product.store import FileVersion
+from app.product.store import Event, FileVersion, Grant, Job, now
 from app.product.versions import VersionArchive
 
 
@@ -129,3 +129,263 @@ def test_history_admin_only_scoped_and_filtered(updater):
     assert e.admin.get(path + "/" + other.id).status_code == 409
     e.app.state.registry = Registry([e.reader])
     assert e.admin.get(path).status_code == 404
+
+
+def undo(client, target, current, **extra):
+    return client.post(
+        "/v1/versions/" + target.id + "/rollback",
+        json={"current_id": current.id, **extra},
+    )
+
+
+@pytest.mark.parametrize("original", [b"", b"\xef\xbb\xbfold file\r\n"])
+def test_undo_is_a_new_version_and_revokes_only_affected_access(updater, original):
+    e = updater
+    e.file.write_bytes(original)
+    write(e, "edited content")
+    edited = e.file.read_bytes()
+    base, head = rows(e)
+    read = grant(e)
+    secret = e.admin.post("/v1/agents/" + e.agent + "/rotate").json()["key"]
+    client = delegated(e, secret, read)
+    assert call(e, "files.read", read, client=client).status_code == 200
+    job = change(e, "pending change").json()["id"]
+    assert approve(e, job).status_code == 200
+    response = undo(e.admin, base, head)
+    assert response.status_code == 200, response.text
+    assert response.json()["revoked"] == 2
+    assert e.file.read_bytes() == original
+    assert undo(e.admin, base, head).status_code == 409
+    assert call(e, "files.read", read, client=client).status_code == 401
+    assert execute(e, job).status_code == 409
+    with e.sessions() as db:
+        assert db.get(Job, job).stage == "CANCELLED"
+        assert not db.get(Grant, e.update).active and db.get(Grant, e.g).active
+        events = db.query(Event).filter_by(kind="FILE_ROLLED_BACK").all()
+        assert len(events) == 1 and events[0].detail["source"] == base.id
+        assert "edited content" not in str([ev.detail for ev in db.query(Event)])
+    third = rows(e)[-1]
+    assert third.number == 3 and third.kind == "ROLLBACK" and third.source == base.id
+    assert copy_path(e, third).read_bytes() == original
+    assert undo(e.admin, base, third).status_code == 409
+    assert undo(e.admin, head, third).status_code == 200
+    assert e.file.read_bytes() == edited and [r.number for r in rows(e)] == [1, 2, 3, 4]
+
+
+def test_rollback_requires_current_head_and_rejects_foreign_bytes(updater):
+    e = updater
+    write(e, "first")
+    base, first = rows(e)
+    for client in (e.staff, e.lead):
+        assert undo(client, base, first).status_code == 403
+    assert undo(e.admin, first, first).status_code == 409
+    assert undo(e.admin, base, first, text="custom").status_code == 422
+    assert (
+        e.admin.post("/v1/versions/" + base.id + "/rollback", json={}).status_code
+        == 422
+    )
+    write(e, "second")
+    head = rows(e)[-1]
+    assert undo(e.admin, base, first).status_code == 409
+    e.file.write_bytes(b"outside")
+    assert undo(e.admin, base, head).status_code == 409
+    assert e.file.read_bytes() == b"outside"
+    write(e, "new lineage")
+    assert undo(e.admin, base, rows(e)[-1]).status_code == 409
+    assert e.file.read_bytes() == b"new lineage"
+    e.file.unlink()
+    assert undo(e.admin, rows(e)[-2], rows(e)[-1]).status_code == 409
+    assert not e.file.exists()
+
+
+def test_damaged_archive_never_published(updater):
+    e = updater
+    write(e, "kept")
+    base, head = rows(e)
+    copy_path(e, base).write_bytes(b"forged")
+    assert undo(e.admin, base, head).status_code == 409
+    assert e.file.read_bytes() == b"kept" and len(rows(e)) == 2
+    with e.sessions() as db:
+        assert db.get(Grant, e.update).active
+
+
+def test_failed_rollback_and_concurrent_retry(updater):
+    from concurrent.futures import ThreadPoolExecutor
+
+    e = updater
+    before = e.file.read_bytes()
+    write(e, "replacement")
+    base, head = rows(e)
+    with patch("app.product.desktop.os.replace", side_effect=OSError("private error")):
+        blocked = undo(e.admin, base, head)
+    assert blocked.status_code == 409 and "private error" not in blocked.text
+    assert e.file.read_bytes() == b"replacement" and not rows(e, "PENDING")
+    assert len(list((e.folder / ".versions").iterdir())) == 2
+    with e.sessions() as db:
+        assert db.get(Grant, e.update).active
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: undo(e.admin, base, head), range(2)))
+    assert sorted(r.status_code for r in results) == [200, 409]
+    assert len(rows(e)) == 3 and e.file.read_bytes() == before
+
+
+def test_history_survives_retention_but_never_crosses_workspaces(updater):
+    from app.product.desktop import text_updater
+    from app.product.manage import maintain
+    from app.product.tools import Registry
+
+    e = updater
+    job = write(e, "after")
+    base, head = rows(e)
+    with e.sessions() as db:
+        db.get(Job, job).created = now() - 100 * 86400
+        db.commit()
+        maintain(db)
+        db.commit()
+        assert db.get(Job, job) is None
+    e.app.state.registry = Registry([text_updater(e.folder.parent / "other")])
+    assert e.admin.get("/v1/versions").json()["total"] == 0
+    assert undo(e.admin, base, head).status_code == 404
+    e.app.state.registry = Registry([text_updater(e.folder)])
+    assert undo(e.admin, base, head).status_code == 200
+
+
+def restart(e):
+    from app.product.recovery import sweep
+
+    sweep(e.sessions, e.app.state.proposals, e.app.state.registry)
+
+
+def test_interrupted_update_is_reconciled_without_replaying(updater):
+    e = updater
+    job = change(e, "published").json()["id"]
+    assert approve(e, job).status_code == 200
+    with patch.object(
+        VersionArchive, "finish", side_effect=RuntimeError("interrupted")
+    ):
+        with pytest.raises(RuntimeError):
+            execute(e, job)
+    assert e.file.read_bytes() == b"published" and not rows(e)
+    with patch("app.product.desktop.os.replace", side_effect=AssertionError):
+        restart(e)
+        restart(e)
+    assert not rows(e, "PENDING") and len(rows(e)) == 2
+    with e.sessions() as db:
+        assert db.get(Job, job).stage == "UNKNOWN"
+    assert execute(e, job).status_code == 409
+    assert undo(e.admin, *rows(e)).status_code == 200
+
+
+@pytest.mark.parametrize("published", [True, False])
+def test_interrupted_rollback_blocks_access_and_never_auto_replays(updater, published):
+    e = updater
+    original = e.file.read_bytes()
+    read = grant(e)
+    write(e, "live")
+    base, head = rows(e)
+    method = "close_file_grants" if published else "publish_text"
+    with patch(
+        "app.product.version_api." + method, side_effect=RuntimeError("interrupted")
+    ):
+        with pytest.raises(RuntimeError):
+            undo(e.admin, base, head)
+    actual = original if published else b"live"
+    assert len(rows(e, "PENDING")) == 1 and e.file.read_bytes() == actual
+    assert call(e, "files.read", read).status_code == 403
+    assert undo(e.admin, base, head).status_code == 409
+    with patch("app.product.desktop.os.replace", side_effect=AssertionError):
+        restart(e)
+        restart(e)
+    assert e.file.read_bytes() == actual and not rows(e, "PENDING")
+    assert len(rows(e)) == (3 if published else 2)
+    assert call(e, "files.read", read).status_code == 403
+    assert call(e, "files.read", grant(e)).status_code == 200
+    with e.sessions() as db:
+        assert db.query(Event).filter_by(kind="VERSION_RECONCILED").count() == 1
+
+
+def test_quarantined_file_must_be_restored_before_undo(updater):
+    from test_quarantine import remove_once, restore
+
+    from app.product.quarantine import delete_tool
+    from app.product.tools import Registry
+
+    e = updater
+    before = e.file.read_bytes()
+    write(e, "current")
+    base, head = rows(e)
+    e.app.state.registry = Registry(
+        [*e.app.state.registry.tools.values(), delete_tool(e.folder)]
+    )
+    e.g = grant(e, "files.delete", e.file.name)
+    e.bin = e.folder / ".quarantine"
+    _, item = remove_once(e)
+    assert undo(e.admin, base, head).status_code == 409 and not e.file.exists()
+    assert restore(e.admin, item).status_code == 200
+    assert undo(e.admin, base, head).status_code == 200
+    assert e.file.read_bytes() == before
+
+
+def test_archive_refuses_linked_content_and_readonly_file(updater):
+    import os
+    import stat
+
+    e = updater
+    write(e, "keep")
+    base, head = rows(e)
+    alias = e.folder.parent / "alias"
+    os.link(copy_path(e, base), alias)
+    assert e.admin.get("/v1/versions/" + base.id).status_code == 409
+    assert undo(e.admin, base, head).status_code == 409
+    alias.unlink()
+    mode = e.file.stat().st_mode
+    e.file.chmod(stat.S_IREAD)
+    try:
+        assert undo(e.admin, base, head).status_code == 409
+        assert e.file.read_bytes() == b"keep"
+    finally:
+        e.file.chmod(mode)
+    assert not rows(e, "PENDING")
+
+
+def test_same_name_recreated_does_not_inherit_history(updater):
+    e = updater
+    write(e, "before deletion")
+    base, head = rows(e)
+    e.file.unlink()
+    e.g = grant(e, "files.create", e.file.name)
+    write(e, "new file", create=True)
+    new = rows(e)[-1]
+    assert new.number == 1 and new.lineage != head.lineage
+    assert undo(e.admin, base, new).status_code == 409
+    assert e.file.read_bytes() == b"new file"
+
+
+def test_paging_includes_only_finished_versions(updater):
+    e = updater
+    write(e, "record")
+    base, head = rows(e)
+    # Populate the previous pages without consuming the agent's operation quota.
+    from app.product.store import uid
+
+    with e.sessions() as db:
+        for _ in range(20):
+            db.add(
+                FileVersion(
+                    scope=base.scope,
+                    name="other.txt",
+                    lineage=uid(),
+                    number=1,
+                    kind="CREATE",
+                    state="READY",
+                    size=base.size,
+                    digest=base.digest,
+                    operation=uid(),
+                )
+            )
+        db.commit()
+    first = e.admin.get("/v1/versions").json()
+    last = e.admin.get("/v1/versions?offset=20").json()
+    assert len(first["items"]) == 20 and first["total"] == 22
+    assert [item["id"] for item in last["items"]] == [head.id, base.id]
+    assert all(item["status"] == "DAMAGED" for item in first["items"])

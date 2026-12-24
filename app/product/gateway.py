@@ -226,7 +226,13 @@ def execute_write(db, request, response, job_id):
         finalize(db, job, "UNKNOWN", "WRITE_UNKNOWN")
         response.status_code = 503
         return summary(job)
-    proposal.finish(db, job, True)
+    try:
+        proposal.finish(db, job, True)
+    except SourceError:
+        # Publication may have happened. Leave the durable reservation for startup.
+        finalize(db, job, "UNKNOWN", "WRITE_UNKNOWN")
+        response.status_code = 503
+        return summary(job)
     finalize(
         db, job, "SUCCESS", job.code, round((time.perf_counter() - started) * 1000, 2)
     )

@@ -115,7 +115,8 @@ class VersionArchive:
 
     def save_copy(self, row, raw, created):
         file = self.location(row, create=True)
-        with file.open("xb") as handle:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+        with os.fdopen(os.open(file, flags, 0o600), "wb") as handle:
             created.append((row, os.fstat(handle.fileno())))
             handle.write(raw)
             handle.flush()
@@ -208,6 +209,16 @@ class FileChange(Proposal):
 
     def finish(self, db, job, success):
         self.archive.finish(db, job.id, success)
+
+
+@dataclass(frozen=True, kw_only=True)
+class RollbackChange(FileChange):
+    # Previous content can be empty or include a BOM. Restore the exact bytes.
+    original: bytes = field(repr=False)
+
+    @property
+    def payload(self):
+        return self.original
 
 
 @dataclass(frozen=True, kw_only=True)

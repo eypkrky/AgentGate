@@ -27,8 +27,10 @@ def sweep(sessions, proposals=None, startup_registry=None):
         config = lock(db)
         if startup_registry is not None:
             from .admin import reconcile_restores
+            from .version_api import reconcile_versions
 
             reconcile_restores(db, config, startup_registry)
+            reconcile_versions(db, config, startup_registry)
         from .insights import generate_daily
         from .payments import expire_payments
 

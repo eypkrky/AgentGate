@@ -1,13 +1,17 @@
 """Administrator-only history in the configured local workspace."""
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+import stat
 
-from .auth import admin, session
-from .desktop import snapshot
-from .quarantine import same_file_name
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import Field
+
+from .admin import close_file_grants
+from .auth import Body, admin, human, session
+from .desktop import publish_text, snapshot
+from .quarantine import restoring, same_file_name
 from .source import SourceError
-from .store import FileVersion, lock
-from .versions import archive_for, matches
+from .store import FileVersion, Job, audit, lock, now, uid
+from .versions import RollbackChange, archive_for, matches, operation_rows
 
 router = APIRouter(prefix="/v1/versions")
 
@@ -38,6 +42,10 @@ def active_file(db, archive, name):
         return head, None, "MISSING"
     if not matches(head, current):
         return head, None, "CHANGED"
+    if restoring(db, name):
+        return head, None, "BUSY"
+    if not current.version[-1] & stat.S_IWUSR:
+        return head, None, "READ_ONLY"
     try:
         archive.read(head)
     except SourceError:
@@ -123,3 +131,133 @@ def compare(
         preview.update(before=current.text, previous_bytes=head.size)
         result.update(current_id=head.id, current_number=head.number)
     return {**result, "preview": preview}
+
+
+class RollbackInput(Body):
+    current_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+
+
+@router.post("/{version_id}/rollback")
+def rollback(
+    version_id: str,
+    data: RollbackInput,
+    request: Request,
+    actor=Depends(admin),
+    db=Depends(session),
+):
+    # human() acquired the exclusive lock. Only server-side, verified bytes
+    # from the current file's lineage can become the next version.
+    archive = workspace(request)
+    row = selected(db, archive, version_id)
+    active = active_file(db, archive, row.name)
+    head, current, _ = active
+    if status_of(row, active) != "AVAILABLE" or data.current_id != head.id:
+        raise HTTPException(
+            409,
+            "Güncel dosya veya sürüm değişti. Listeyi yenileyip yeniden karşılaştırın.",
+        )
+    try:
+        target = archive.read(row)
+    except SourceError:
+        raise HTTPException(409, "Arşiv kopyası eksik veya değiştirilmiş.") from None
+    change = RollbackChange(
+        target.text, archive, head.name, current, original=target.raw
+    )
+    operation = uid()
+    new = archive.reserve(db, operation, actor.user, change)
+    new.kind = "ROLLBACK"
+    new.source = row.id
+    audit(
+        db, actor.user, "ROLLBACK_STARTED", operation, source=row.id, previous=head.id
+    )
+    db.commit()
+
+    # The committed PENDING row blocks all older file access even if the
+    # process exits after os.replace but before closing grants.
+    config = lock(db)
+    try:
+        if admin(human(request, db)).user != actor.user:
+            raise HTTPException(403, "Oturum değişti.")
+        if archive.read(row).raw != target.raw:
+            raise SourceError("VERSION_MODIFIED")
+        with archive.stage(db, operation, change):
+            publish_text(archive.path, change.name, change, update=True)
+    except (SourceError, HTTPException) as error:
+        archive.finish(db, operation, False)
+        audit(
+            db,
+            actor.user,
+            "ROLLBACK_BLOCKED",
+            operation,
+            code=str(error) if isinstance(error, SourceError) else "ACCESS_CHANGED",
+        )
+        db.commit()
+        if isinstance(error, HTTPException):
+            raise
+        raise HTTPException(
+            409,
+            "Dosya değiştirilemedi. Çalışma alanını ve arşiv kopyasını kontrol edin.",
+        ) from None
+    try:
+        archive.finish(db, operation, True)
+    except SourceError:
+        raise HTTPException(
+            503,
+            "Sonuç doğrulanamadı. Yeniden denemeden önce AgentGate’i yeniden başlatın.",
+        ) from None
+    revoked = close_file_grants(db, actor.user, config, change.name)
+    audit(
+        db,
+        actor.user,
+        "FILE_ROLLED_BACK",
+        operation,
+        version=new.id,
+        source=row.id,
+        revoked=revoked,
+    )
+    db.commit()
+    return {**metadata(new, "CURRENT"), "revoked": revoked}
+
+
+def reconcile_versions(db, config, registry):
+    """On local startup, verify the outcome on disk without replaying any write."""
+    archive = archive_for(registry)
+    if not archive:
+        return
+    operations = (
+        db.query(FileVersion.operation)
+        .filter_by(scope=archive.scope, state="PENDING")
+        .distinct()
+        .all()
+    )
+    for (operation,) in operations:
+        rows = operation_rows(db, operation)
+        pending = rows[-1]
+        latest = archive.latest(db, pending.name)
+        try:
+            if latest and latest.seq > pending.seq:
+                raise SourceError("VERSION_SUPERSEDED")
+            for row in rows:
+                archive.read(row)
+            archive.finish(db, operation, True)
+        except SourceError:
+            archive.finish(db, operation, False)
+        revoked = 0
+        if pending.kind == "ROLLBACK":
+            # A crash can leave the live file or its identity in doubt. Never
+            # carry older access across an interrupted administrative restore.
+            revoked = close_file_grants(db, "system", config, pending.name)
+        else:
+            job = db.get(Job, operation)
+            if job and job.stage == "RUNNING":
+                job.stage, job.code = "UNKNOWN", "WRITE_UNKNOWN"
+                job.updated = job.finished = now()
+                audit(db, "system", job.stage, job.id, code=job.code)
+        audit(
+            db,
+            "system",
+            "VERSION_RECONCILED",
+            operation,
+            state=pending.state,
+            revoked=revoked,
+        )

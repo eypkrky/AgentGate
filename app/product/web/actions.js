@@ -134,7 +134,8 @@ function proposalView(p,nextTitle="Yazılacak metin",oldTitle="Mevcut metin"){
  const proposed=pane(nextTitle,p.bytes,next)
  if(p.before===undefined)return proposed
  return '<div class="proposalCompare">'+pane(oldTitle,p.previous_bytes,old)+proposed+'</div>'+
-  '<small>İlk fark '+(head+1)+'. satırda. Vurgulanan bölüm ilk farktan son farka kadar uzanır.</small>'
+  (head===old.length&&head===next.length?"<small>Metin aynı. UTF-8 başlangıç işareti farklı.</small>":
+   '<small>İlk fark '+(head+1)+'. satırda. Vurgulanan bölüm ilk farktan son farka kadar uzanır.</small>')
 }
 
 async function saveGrant(data){
