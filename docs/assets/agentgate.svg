@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 306" width="1280" height="306" role="img" aria-labelledby="title description">
   <title id="title">AgentGate</title>
-  <desc id="description">AI agent access control. A request crosses a policy gate with four possible decisions.</desc>
+  <desc id="description">AI agent firewall. Every tool request crosses layered policy, DLP, taint, and approval controls.</desc>
   <defs>
     <linearGradient id="night" x1="0" y1="1" x2="1" y2="0">
       <stop stop-color="#0a101d"/><stop offset="1" stop-color="#142537"/>
@@ -26,7 +26,7 @@
     <ellipse cx="882" cy="158" rx="330" ry="239" fill="url(#halo)"/>
     <g font-family="Segoe UI,Arial,Helvetica,sans-serif">
       <text x="70" y="159" font-size="93" letter-spacing="-5" font-weight="700" fill="#f3f8ff">Agent<tspan fill="#66e1bc">Gate</tspan></text>
-      <text x="77" y="213" fill="#b2c9da" font-size="20" font-weight="600" letter-spacing="4.4">AI AGENT ACCESS CONTROL</text>
+      <text x="77" y="213" fill="#b2c9da" font-size="20" font-weight="600" letter-spacing="6.2">AI AGENT FIREWALL</text>
     </g>
     <g fill="none" stroke-linejoin="round" stroke-linecap="round">
       <path d="M547 105H620L673 158H819M571 210H626L678 158M517 158H660" stroke="#355366" stroke-width="2"/>

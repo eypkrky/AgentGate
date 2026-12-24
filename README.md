@@ -11,19 +11,50 @@
   <a href="docs/README.en.md">English</a>
 </p>
 
-**AgentGate**, yapay zekâ ajanlarının araç isteklerini çalıştırmadan önce denetleyen çok katmanlı bir **AI Güvenlik Duvarıdır**. Sunucu her işlemden önce kimliği, yetki kapsamını, kotayı, deklaratif güvenlik duvarı kurallarını, DLP (sır/PII) taramasını ve prompt injection / oturum taint durumunu kontrol eder. Dosya oluşturma, değiştirme, karantinaya taşıma ve riskli dış çağrılar ayrı bir kişinin onayını gerektirir.
+**AgentGate**, yapay zekâ ajanlarının araç isteklerini çalıştırmadan önce denetleyen çok katmanlı bir **AI Güvenlik Duvarıdır**. Sunucu her işlemden önce kimliği, yetki kapsamını, kotayı, deklaratif güvenlik duvarı kurallarını, DLP (sır/PII) taramasını, SSRF / URL çıkış denetimini ve prompt injection / oturum taint durumunu kontrol eder. Dosya oluşturma, değiştirme, karantinaya taşıma ve riskli dış çağrılar ayrı bir kişinin onayını gerektirir.
 
 İstekler [REST API veya MCP](docs/FIREWALL.md) üzerinden gelir. AgentGate dışında doğrudan dosyalara, terminale veya başka araçlara erişen uygulamalar bu denetimin dışında kalır.
+
+<table>
+  <tr>
+    <th width="50%"><a href="docs/FIREWALL.md">Güvenlik duvarı ve DLP simülatörü</a></th>
+    <th width="50%"><a href="docs/TOUR.md">Genel bakış ve kararlar</a></th>
+  </tr>
+  <tr>
+    <td width="50%"><a href="docs/assets/firewall.png"><img width="100%" alt="Özel güvenlik duvarı kuralları ve canlı DLP/injection simülatörü" src="docs/assets/firewall.png"></a></td>
+    <td width="50%"><a href="docs/assets/home.png"><img width="100%" alt="120 istek özeti, araçlar ve son işlemler ekranı" src="docs/assets/home.png"></a></td>
+  </tr>
+  <tr>
+    <th width="50%"><a href="docs/ACTIONS.md#dosya-yazma-denemesi">Dosya değişikliği onayı (4-Eyes)</a></th>
+    <th width="50%"><a href="docs/ACTIONS.md#sürüm-geçmişi-ve-geri-alma">Sürüm geçmişi ve geri alma</a></th>
+  </tr>
+  <tr>
+    <td width="50%"><a href="docs/assets/file-review.png"><img width="100%" alt="İnceleme ekranında mevcut metin ve önerilen yeni metin" src="docs/assets/file-review.png"></a></td>
+    <td width="50%"><a href="docs/assets/versions.png"><img width="100%" alt="Dosya sürüm karşılaştırması ve geri alma ekranı" src="docs/assets/versions.png"></a></td>
+  </tr>
+</table>
 
 ## Güvenlik duvarı katmanları
 
 | Katman | Ne sağlar? |
 |---|---|
-| **Deklaratif kurallar** | Glob desenleriyle `ALLOW` / `MONITOR` / `APPROVAL` / `BLOCK` (yalnızca yükseltir, asla gevşetmez). `.env`, `*.pem`, `*.key`, `*id_rsa*`, `*secret*` yolları varsayılan olarak engellenir. |
+| **Deklaratif kurallar & JSON paketleri** | Glob desenleriyle `ALLOW` / `MONITOR` / `APPROVAL` / `BLOCK` (yalnızca yükseltir, asla gevşetmez). `.env`, `*.pem`, `*.key`, `*id_rsa*`, `*secret*`, `.git/*`, `*.db` yolları varsayılan olarak engellenir. Kurallar `GET /v1/firewall/export` ve atomik `POST /v1/firewall/import` ile taşınır. |
 | **DLP (Sır & PII tarama)** | Giriş ve çıkışta AWS, OpenAI, Anthropic, GitHub, Slack, Google, Stripe, JWT, PEM özel anahtar, Luhn kredi kartı, TCKN ve TR IBAN taraması; maskeleme veya engelleme. Ham sırlar günlüğe yazılmaz. |
-| **Prompt injection & Taint** | Güvenilmeyen içerik okuyan oturumlar işaretlenir; şüpheli yönlendirme tespitinde yazma, komut ve dışa veri gönderimi otomatik engellenir. |
-| **MCP Proxy & Credential Broker** | Harici MCP sunucularını (`AGENTGATE_UPSTREAMS`) araya girerek korur. API anahtarları yalnızca sunucuda tutulur; ajan asla görmez. |
-| **4-Eyes onay & Sürüm kontrolü** | Dosya yazma/güncelleme/karantina ve riskli proxy eylemleri bağımsız inceleme gerektirir; sürüm geri alma ve karantinadan geri yükleme sonrası eski ajan yetkileri kapanır. |
+| **Prompt injection & Taint** | Güvenilmeyen içerik okuyan oturumlar `UNTRUSTED` olarak işaretlenir (yazma/komut/egress → onay); şüpheli yönlendirme tespitinde (`INJECTION_SUSPECT`) riskli işlemler yönetici temizleyene kadar otomatik engellenir. |
+| **SSRF & Giden URL koruması** | `egress` ve `mcp_*` parametrelerinde `https://` zorunluluğu, URL içi kimlik bilgisi reddi, iç ağ / loopback / `169.254.169.254` metadata engeli ve opsiyonel `AGENTGATE_ALLOWED_DOMAINS` beyaz listesi. |
+| **MCP Proxy & Credential Broker** | Harici HTTP ve gerçek `stdio` MCP sunucularını (`AGENTGATE_UPSTREAMS`) araya girerek korur. API anahtarları yalnızca sunucuda tutulur; ajan asla görmez. Çoklu yetkili [firewall_mcp.py](examples/firewall_mcp.py) ile dinamik araç listesi sunulur. |
+| **4-Eyes onay, sürüm & karantina** | Dosya yazma/güncelleme/karantina ve onaya yükselen proxy eylemleri bağımsız inceleme gerektirir; sürüm geri alma ve karantinadan geri yükleme sonrası eski ajan yetkileri otomatik kapatılır. |
+
+## Örnek karar dağılımı · 120 istekli otomatik prova
+
+| Karar | Sunucunun yaptığı işlem | Adet |
+|---|---|---:|
+| 🟢&nbsp;**ALLOW** | İzinli ve düşük riskli isteği doğrudan çalıştırır. | 4 |
+| 🟡&nbsp;**MONITOR** | İşlemi çalıştırır ve inceleme için uyarı üretir. | 8 |
+| 🔵&nbsp;**APPROVAL** | İkinci bir kişinin onayını bekler. Yürütmeden önce yetkiyi, kotayı ve taint durumunu yeniden kontrol eder. | 68 |
+| 🔴&nbsp;**BLOCK** | Kaynağa gitmeden isteği durdurur. | 40 |
+
+[120 istekli otomatik provada](docs/VERIFICATION.md) dört destek hesabı 20 oturumda 16 sipariş üzerinde çalıştı. Kapsam dışı 40 isteğin tamamı engellendi ve yedekten geri yükleme doğrulandı.
 
 ## Hangi yerel araçlar hazır?
 
@@ -47,7 +78,7 @@ Windows, Python 3.11 ve ilk kurulum için internet bağlantısı gerekir. PowerS
 ```
 
 1. İlk açılışta bir yönetici hesabı oluşturun (en az 12 karakterli parola).
-2. [Yönetim panelinde](http://127.0.0.1:8765/) **Güvenlik duvarı** sekmesinden özel kurallarınızı ve canlı DLP/injection simülatörünü deneyin.
+2. [Yönetim panelinde](http://127.0.0.1:8765/) **Güvenlik duvarı** sekmesinden özel kurallarınızı, JSON içe/dışa aktarımı ve canlı DLP/SSRF/injection simülatörünü deneyin.
 3. **Kullanıcılar** bölümünden bir destek çalışanı (ve gerekirse onay sorumlusu) davet edin.
 4. **Ajanlar** bölümünde çalışanı bir ajana bağlayın ve **Araç yetkileri** üzerinden dosya/komut/proxy yetkisi verin.
 5. Harici MCP istemcileri için [tek atamalı `desktop_mcp`](examples/desktop_mcp.py) veya [çoklu yetkili `firewall_mcp`](examples/firewall_mcp.py) kullanın.
@@ -58,14 +89,14 @@ PostgreSQL veya Docker kurulumlarında yerel dosya araçlarını açmak için `A
 
 | Komut | Ne yapar? |
 |---|---|
-| `.\AgentGate-Kontrol.bat` | Tüm otomatik test paketini çalıştırır (güvenlik, duvar kuralları, DLP/taint, MCP proxy, dosya/sürüm/karantina). |
+| `.\AgentGate-Kontrol.bat` | Tüm otomatik test paketini çalıştırır (`126` test: güvenlik, duvar kuralları, DLP/taint, SSRF, MCP proxy, dosya/sürüm/karantina). |
 | `.\Pilot-Kontrol.bat` | Geçici CSV kaynağıyla 120 istek, 40 engel ve yedekten geri dönüş provasını çalıştırır. |
 
 ## Belgeler
 
 | Konu | Kılavuz |
 |---|---|
-| Güvenlik duvarı | [Kurallar, DLP, Taint ve MCP Proxy](docs/FIREWALL.md) |
+| Güvenlik duvarı | [Kurallar, DLP, Taint, SSRF ve MCP Proxy](docs/FIREWALL.md) |
 | Kurulum | [Windows, Gemma ve veri kaynakları](docs/SETUP.md) |
 | Geliştirme | [İstek akışı ve kod haritası](docs/ARCHITECTURE.md) · [Masaüstü ajanları](docs/ACTIONS.md) · [Python istemcisi ve MCP](docs/INTEGRATION.md) |
 | İşletim | [PostgreSQL, Docker, OIDC ve yedekleme](docs/OPERATIONS.md) |

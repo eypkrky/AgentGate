@@ -10,15 +10,46 @@
   <a href="../examples/firewall_mcp.py">MCP Firewall</a>
 </p>
 
-**AgentGate** is a multi-layer **AI Agent Firewall** that inspects connected agent tool requests before execution. It enforces identity, scoped grants, quotas, declarative glob-based firewall rules, ingress/egress DLP (secret & PII scanning), prompt-injection detection with session taint tracking, and four-eyes human approval. Tools executed outside the gateway bypass these controls.
+**AgentGate** is a multi-layer **AI Agent Firewall** that inspects connected agent tool requests before execution. It enforces identity, scoped grants, quotas, declarative glob-based firewall rules, ingress/egress DLP (secret & PII scanning), SSRF / outbound URL checks, prompt-injection detection with session taint tracking, and four-eyes human approval. Tools executed outside the gateway bypass these controls.
+
+<table>
+  <tr>
+    <th width="50%"><a href="FIREWALL.md">Firewall rules & DLP simulator</a></th>
+    <th width="50%"><a href="TOUR.md">Overview & decisions</a></th>
+  </tr>
+  <tr>
+    <td width="50%"><a href="assets/firewall.png"><img width="100%" alt="Custom firewall rules and live DLP/injection simulator" src="assets/firewall.png"></a></td>
+    <td width="50%"><a href="assets/home.png"><img width="100%" alt="Dashboard with 120 requests summary, tools, and recent activity" src="assets/home.png"></a></td>
+  </tr>
+  <tr>
+    <th width="50%"><a href="ACTIONS.md">4-Eyes file change review</a></th>
+    <th width="50%"><a href="ACTIONS.md">Version history & rollback</a></th>
+  </tr>
+  <tr>
+    <td width="50%"><a href="assets/file-review.png"><img width="100%" alt="Review dialog comparing current and proposed text" src="assets/file-review.png"></a></td>
+    <td width="50%"><a href="assets/versions.png"><img width="100%" alt="File version comparison and rollback screen" src="assets/versions.png"></a></td>
+  </tr>
+</table>
 
 ## Firewall layers
 
-- **Declarative Policy Engine** (`app/product/firewall.py`): glob rules (`ALLOW` / `MONITOR` / `APPROVAL` / `BLOCK`) that can only escalate mandatory controls. Sensitive paths (`.env`, `*.pem`, `*.key`, `*id_rsa*`, `*credentials*`, `*secret*`, `.git/*`, `*.db`) are blocked by built-in guardrails.
+- **Declarative Policy Engine & Rule Bundles** (`app/product/firewall.py`): glob rules (`ALLOW` / `MONITOR` / `APPROVAL` / `BLOCK`) that can only escalate mandatory controls. Sensitive paths (`.env`, `*.pem`, `*.key`, `*id_rsa*`, `*credentials*`, `*secret*`, `.git/*`, `*.db`) are blocked by built-in guardrails. Portable JSON export/import (`GET /v1/firewall/export`, atomic `POST /v1/firewall/import`).
 - **DLP Secret & PII Scanner** (`app/product/inspector.py`): detects and blocks/redacts AWS, OpenAI, Anthropic, GitHub, Slack, Google, Stripe, JWT, PEM private keys, Luhn-valid credit cards, TCKN, and TR IBANs without ever logging raw values.
 - **Prompt Injection & Session Taint** (`app/product/inspector.py`): marks sessions reading untrusted data as `UNTRUSTED` (escalating writes/exec/egress to `APPROVAL`) and injection-flagged reads as `INJECTION_SUSPECT` (blocking risky actions until cleared by an administrator).
-- **MCP Proxy & Credential Broker** (`app/product/mcp_proxy.py`): exposes operator-configured upstream MCP tools under `mcp_<server>.<tool>` while keeping API tokens strictly server-side.
+- **SSRF & Outbound URL Guard** (`app/product/inspector.py`): blocks non-HTTPS schemes, URL credentials, loopback/private/cloud-metadata IPs (`127.0.0.1`, `10.0.0.0/8`, `169.254.169.254`, etc.), and enforces optional `AGENTGATE_ALLOWED_DOMAINS` allowlists.
+- **MCP Proxy & Credential Broker** (`app/product/mcp_proxy.py`): exposes operator-configured HTTP and real `stdio` upstream MCP tools under `mcp_<server>.<tool>` while keeping API tokens strictly server-side.
 - **Desktop & Dynamic Multi-Grant MCP**: single-grant (`examples/desktop_mcp.py`) and dynamic multi-grant (`examples/firewall_mcp.py`) stdio adapters.
+
+## Sample decision distribution · 120-request drill
+
+| Decision | Effect | Count |
+|---|---|---:|
+| 🟢 **ALLOW** | Execute low-risk permitted request directly. | 4 |
+| 🟡 **MONITOR** | Execute request and raise a review alert. | 8 |
+| 🔵 **APPROVAL** | Wait for independent approval. Recheck permissions, quotas, and taint before execution. | 68 |
+| 🔴 **BLOCK** | Stop before calling the target resource. | 40 |
+
+The [local drill](../checks/pilot.py) uses four support accounts, 20 sessions, and 16 orders over a temporary CSV backend. All 40 out-of-scope requests were blocked and backup restoration was verified.
 
 ## Quick start
 
@@ -29,7 +60,7 @@ From the repository root on Windows with Python 3.11:
 .\AgentGate.bat
 ```
 
-Run `.\AgentGate-Kontrol.bat` for the automated test suite or `.\Pilot-Kontrol.bat` for the 120-request CSV pilot and backup/restore drill.
+Run `.\AgentGate-Kontrol.bat` for the automated test suite (`126` tests) or `.\Pilot-Kontrol.bat` for the 120-request CSV pilot and backup/restore drill.
 
 For PostgreSQL or Docker deployments, set `AGENTGATE_WORKSPACE_DIR` to enable workspace file tools and `AGENTGATE_TZ` to configure reporting timezone (defaults to `UTC+03:00`).
 

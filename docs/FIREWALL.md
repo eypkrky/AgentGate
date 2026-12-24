@@ -4,6 +4,8 @@
 
 AgentGate, bağlı yapay zekâ ajanlarının araç isteklerini çalıştırmadan önce çok katmanlı güvenlik duvarından geçirir.
 
+![Güvenlik duvarı kuralları ve canlı DLP/injection simülatörü](assets/firewall.png)
+
 ## 1. Savunma Katmanları
 
 | Katman | Ne yapar? | Modül |
