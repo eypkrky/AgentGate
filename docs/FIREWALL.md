@@ -84,3 +84,27 @@ Tek atamaya kilitli [desktop_mcp.py](../examples/desktop_mcp.py) yanında, tüm 
 | `GET /v1/firewall/taints` | Yönetici / Onay / Denetçi | Kirli işaretlenmiş etkin oturumları listeler |
 | `POST /v1/firewall/taints/{session}/clear` | Yönetici | Oturumun kirli veri işaretini temizler |
 | `GET /v1/agent/grants` | Delegasyonlu Ajan | Ajanın kendi etkin araç yetkilerini listeler |
+
+## Kural geçmişi
+
+Yönetici **Güvenlik duvarı → Kural geçmişi** ekranından geçmiş sürümleri karşılaştırıp geri alabilir. İlk sürüm, geçiş sırasında veritabanındaki özel kuralları saklar. Sonraki ekleme, açma, kapatma, silme ve içe aktarma işlemlerinde değişen kural kümesi ile işlem kaydı birlikte kaydedilir. Aynı ayarları yeniden yüklemek gereksiz sürüm oluşturmaz.
+
+![Kural durumunu ve ajan kapsamını geri almadan önce karşılaştırma](assets/rule-history.png)
+
+1. **Karşılaştır** seçeneğiyle eklenecek, kaldırılacak ve değişecek kuralları kontrol edin. Varsayılan korumalar bu geçmişin dışındadır.
+2. Seçilen sürüme dönüşü onaylayın. Geri alma yeni bir sürüm oluşturur. Etkilenen planlanmış, onay bekleyen ve onaylanmış açık istekler iptal edilir. Yürütülmüş işlemler geri çevrilmez.
+3. Başka bir yönetici ayarları değiştirirse eski karşılaştırmayla dönüş reddedilir. Listeyi yenileyin. Özel kuralları olmayan bir sürüme dönmek mevcut özel kuralları kaldırır.
+
+| Yönetici isteği | İçerik |
+|---|---|
+| `GET /v1/firewall/history?before=42` | Sayfa başına 20 kayıt. İlk sayfada `before` alanını göndermeyin. |
+| `GET /v1/firewall/history/{version}` | Güncel ve seçilen sürümler arasındaki farklar |
+| `POST /v1/firewall/history/{version}/restore` | Gövdeye karşılaştırmadaki güncel numarayı `{"current": 7}` biçiminde yazın. Eski numara HTTP 409 ile reddedilir. |
+
+## Paketler ve simülasyon
+
+JSON paketinde `schema` değeri `agentgate.firewall.v1` olmalı, `rules` dizisinde en az bir geçerli kural bulunmalıdır. İçe aktarılan pakette ve sonuçta en fazla 1.000 kural olabilir. Geçersiz bir paket mevcut kuralları değiştirmez. `merge` aynı adlı kuralları günceller. `replace` tüm özel kuralların yerini alır. Dışa aktarma ajan kapsamını korur. Başka bir kurulumda ajan kimliklerinin eşleştiğini ayrıca kontrol edin. Kural geçmişi kurulumun veritabanında kalır.
+
+Simülatör gerçek istekle aynı araç tabanını, desen eşleşmesini, oturum riskini, DLP ve geçerli dış bağlantı kontrollerini kullanır. Denemede ajan, oturum türü ve özel onay seçeneği belirlenebilir. Örnek metin sınırı 65.536 karakterdir. Yönlendirme bulguları bilgilendirme amaçlıdır. Gerçek oturum işaretlerini değiştirmez. Simülasyon kimlik, kaynak durumu, parametre şeması, anlık kota ve davranış geçmişi denetimlerinin sonucunu garanti etmez.
+
+Gerçek bir araç seçimini geçici dosya üzerinde denemek için [yalıtılmış ajan rehberini](ISOLATION.md) kullanın.

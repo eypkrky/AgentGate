@@ -60,7 +60,9 @@ From the repository root on Windows with Python 3.11:
 .\AgentGate.bat
 ```
 
-Run `.\AgentGate-Kontrol.bat` for the automated test suite (`126` tests) or `.\Pilot-Kontrol.bat` for the 120-request CSV pilot and backup/restore drill.
+The administrator can [compare and restore firewall revisions](assets/rule-history.png). Each rollback adds a revision. The optional [isolated launcher](ISOLATION.md) runs a JavaScript decision script inside QuickJS/Wasm. The trusted host checks its selected grant and submits tool calls through MCP. Other Windows applications are outside this boundary.
+
+Run `.\AgentGate-Kontrol.bat` for the automated test suite (`148` tests with the optional runtime installed) or `.\Pilot-Kontrol.bat` for the 120-request CSV pilot and backup/restore drill.
 
 For PostgreSQL or Docker deployments, set `AGENTGATE_WORKSPACE_DIR` to enable workspace file tools and `AGENTGATE_TZ` to configure reporting timezone (defaults to `UTC+03:00`).
 

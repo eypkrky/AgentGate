@@ -10,9 +10,9 @@ Eski demo ve Kıyı Kahve / iyzico katmanları çekirdekten tamamen kaldırılm�
 
 | Kontrol | Sonuç | Denenen kapsam |
 |---|---|---|
-| Yerel Python paketi | 126 test geçti | Windows, Python 3.11, geçici veritabanları (`test_workspace`, `test_actions`, `test_file_actions`, `test_quarantine`, `test_versions`, `test_insights`, `test_identity_flow`, `test_desktop_mcp`, `test_experiment`, `test_security_hardening`, `test_firewall_policy`, `test_inspector_dlp_taint`, `test_mcp_proxy`) |
+| Yerel Python paketi | 148 test geçti | Windows, Python 3.11, geçici veritabanları (`test_workspace`, `test_actions`, `test_file_actions`, `test_quarantine`, `test_versions`, `test_insights`, `test_identity_flow`, `test_desktop_mcp`, `test_experiment`, `test_security_hardening`, `test_firewall_policy`, `test_inspector_dlp_taint`, `test_mcp_proxy`, `test_rule_history`, `test_rule_bundles`, `test_isolated_agent`) |
 | 120 istekli pilot provası | 120 istek, 40 engel | Geçici CSV kaynağı (`checks/pilot.py`). `4 ALLOW`, `8 MONITOR`, `68 APPROVAL`, `40 BLOCK`. Yedekten dönüş doğrulandı (`restore_verified: true`), eski oturum reddedildi (`old_session_rejected: true`). |
-| JavaScript sözdizimi | 5 dosya geçti | `workspace.js`, `actions.js`, `versions.js`, `insights.js`, `firewall.js` (`node --check`) |
+| JavaScript sözdizimi | 7 dosya geçti | `workspace.js`, `actions.js`, `versions.js`, `insights.js`, `firewall.js`, `worker.cjs`, `agent.js` (`node --check`) |
 | Statik analiz ve bağımlılık | 0 hata | `ruff check --select F,E,W,B --ignore E501,B008,B905` ve `pip check` |
 | Sentetik ML deneyi | Çalıştı | `python -B -m app.product.experiment --source synthetic` (karar yolunu etkilemez) |
 
@@ -28,10 +28,19 @@ Eski demo ve Kıyı Kahve / iyzico katmanları çekirdekten tamamen kaldırılm�
 - **MCP Proxy & Credential Broker (`test_mcp_proxy.py`)**: Sunucu anahtarının ajandan ve `/v1/state` yanıtından gizlenmesi, izinsiz argümanların `PROXY_INPUT` ile engellenmesi, upstream DLP maskelemesi, enjeksiyon sonrası egress engelleme, `APPROVAL` düzeyine yükseltilen `MONITOR` proxy aracında `JsonProposal` ile parametre korunması ve çıkışta DLP maskelemesi, gerçek `stdio` MCP el sıkışması (`examples/sample_upstream_mcp.py`) ve `ClientSession` ile çoklu yetkili `examples/firewall_mcp.py` doğrulandı.
 - **SSRF / URL çıkış koruması ve kural içe/dışa aktarım (`test_inspector_dlp_taint.py`, `test_firewall_policy.py`)**: `169.254.169.254`, `127.0.0.1`, `10.0.0.8`, `file://`, URL içi kimlik bilgisi ve `AGENTGATE_ALLOWED_DOMAINS` denetimi; `/v1/firewall/export` ve `merge`/`replace` kipli atomik `/v1/firewall/import` doğrulandı.
 
+## Kural geçmişi ve yalıtılmış ajan
+
+- Geçici PostgreSQL 16.2 ile başlatılan seçkide toplam 26 test geçti. Geçiş testleri kendi SQLite dosyalarını kullanır. Kesilen işlemden sonra sürüm numarası korunur ve yeniden içe aktarmanın ardından geri alma çalışır.
+- Edge denemesinde 101 kural dışarı aktarılıp tekrar yüklendi. Geçersiz pakette tüm kurallar korundu. 65.536 karakterlik örnek kabul edildi. Hassas veri örneği hem gerçek istekte hem simülatörde engellendi. Yönetici v3’ten v2’ye döndüğünde yeni sürüm v4 oldu. 375 piksel genişlikte karşılaştırma ekranı da denendi.
+- `checks.agent_live` yerel Gemma 4 12B ile normal ve yalıtılmış kipte çalıştırıldı. Model Türkçe görev türünü seçti. Ana uygulama tam kaynak adıyla eşleştirdi. Çalıştırıcı dışında yazma metnini test sağladı. MCP üzerinden okuma, kapsam dışı takvim görevi, DLP engeli, ayrı inceleyici hesabı, tek çalıştırma, yetki iptali ve dosya sürüm kaydı doğrulandı. İnceleyici hesabını test betiği kullandı.
+- Windows başlatıcısı geçici bir dosyayı okudu. [Yalıtım testleri](../tests/test_isolated_agent.py) eksik çalışma zamanı, kaynak sınırları, geçersiz araç seçimi ve reddedilmiş talebin işlenmesini kapsar. Bağımsız güvenlik incelemesi ve işletim sistemi genelinde yalıtım kapsam dışındadır.
+
 ## Tekrarlanabilir komutlar
 
 ```powershell
+npm.cmd ci --ignore-scripts --prefix isolated
 .\AgentGate-Kontrol.bat
+.\.venv\Scripts\python.exe -B -m checks.agent_live --isolated
 .\Pilot-Kontrol.bat
 .\.venv\Scripts\python.exe -B -m app.product.experiment --source synthetic
 ```

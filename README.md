@@ -34,6 +34,8 @@
   </tr>
 </table>
 
+[Kural geçmişi ve geri alma](docs/FIREWALL.md#kural-geçmişi) · [Yalıtılmış ajan kurulumu](docs/ISOLATION.md) · [Gerçek modelle doğrulama](docs/VERIFICATION.md)
+
 ## Güvenlik duvarı katmanları
 
 | Katman | Ne sağlar? |
@@ -83,13 +85,16 @@ Windows, Python 3.11 ve ilk kurulum için internet bağlantısı gerekir. PowerS
 4. **Ajanlar** bölümünde çalışanı bir ajana bağlayın ve **Araç yetkileri** üzerinden dosya/komut/proxy yetkisi verin.
 5. Harici MCP istemcileri için [tek atamalı `desktop_mcp`](examples/desktop_mcp.py) veya [çoklu yetkili `firewall_mcp`](examples/firewall_mcp.py) kullanın.
 
+İsteğe bağlı [Yalitilmis-Ajan.bat](Yalitilmis-Ajan.bat), JavaScript ajanını QuickJS/Wasm ortamında çalıştırır. Node.js ve yerel bir model gerekir. Ajan araç seçer, gerçek isteği sunucu denetler. Yalıtım bu çalıştırıcının içindeki betiği kapsar.
+
 PostgreSQL veya Docker kurulumlarında yerel dosya araçlarını açmak için `AGENTGATE_WORKSPACE_DIR` ortam değişkenini ayarlayın. Rapor saat dilimi `AGENTGATE_TZ` ile yapılandırılabilir (varsayılan `UTC+03:00`).
 
 ## Doğrulama komutları
 
 | Komut | Ne yapar? |
 |---|---|
-| `.\AgentGate-Kontrol.bat` | Tüm otomatik test paketini çalıştırır (`126` test: güvenlik, duvar kuralları, DLP/taint, SSRF, MCP proxy, dosya/sürüm/karantina). |
+| `.\AgentGate-Kontrol.bat` | Otomatik test paketini çalıştırır. Yalıtım bağımlılıkları kurulu Windows ortamında 148 test geçti. |
+| `.\.venv\Scripts\python.exe -B -m checks.agent_live --isolated` | Geçici veride yerel Gemma, QuickJS ve MCP ile araç seçimini ve ayrı hesap onayını dener. |
 | `.\Pilot-Kontrol.bat` | Geçici CSV kaynağıyla 120 istek, 40 engel ve yedekten geri dönüş provasını çalıştırır. |
 
 ## Belgeler
