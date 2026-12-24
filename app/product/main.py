@@ -12,6 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import admin, auth, gateway, insights, operations, payments, planner, shop
+from .proposals import Proposals
 from .recovery import lifespan
 from .source import Orders
 from .store import Installation, connect
@@ -52,6 +53,7 @@ def create_app(sessions=None, source=None, plan=None, *, sandbox=None, tools=())
     )
     app.state.sessions, app.state.source = sessions, source
     app.state.registry = Registry([order_tool(lambda: app.state.source), *tools])
+    app.state.proposals = Proposals()
     app.state.sandbox = sandbox
     if sandbox and not isinstance(source, shop.PickupSource):
         raise ValueError("Ödeme testi yalnızca Kıyı mağazası içindir.")
@@ -83,7 +85,7 @@ def create_app(sessions=None, source=None, plan=None, *, sandbox=None, tools=())
             if (
                 not size.isdecimal()
                 or len(size) > 6
-                or int(size) > 8192
+                or int(size) > (400000 if request.url.path == "/v1/requests" else 8192)
                 or request.headers.get("transfer-encoding")
             ):
                 return JSONResponse(

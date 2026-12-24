@@ -6,12 +6,15 @@ import re
 import stat
 import subprocess
 import sys
+import tempfile
+from contextlib import suppress
 from pathlib import Path
 from subprocess import run as run_process
 from types import MappingProxyType
 
 from app.services.decisions import Control
 
+from .proposals import Proposal
 from .source import SourceError
 from .tools import Tool
 
@@ -38,7 +41,7 @@ def linked(info):
     )
 
 
-def text_reader(folder):
+def text_root(folder):
     root = Path(folder).absolute()
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     before = root.lstat()
@@ -46,14 +49,26 @@ def text_reader(folder):
         raise ValueError("Çalışma alanı gerçek bir klasör olmalı.")
     root = root.resolve(strict=True)
 
-    def read(name):
+    def path(name):
         if not text_name(name):
             raise SourceError("FILE_DENIED")
-        file = root / name
         try:
             current = root.lstat()
             if linked(current) or not os.path.samestat(before, current):
                 raise SourceError("FILE_DENIED")
+        except OSError:
+            raise SourceError("FILE_UNAVAILABLE") from None
+        return root / name
+
+    return path, f"{root}:{before.st_dev}:{before.st_ino}"
+
+
+def text_reader(folder):
+    path, scope = text_root(folder)
+
+    def read(name):
+        file = path(name)
+        try:
             info = file.lstat()
             if linked(info) or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                 raise SourceError("FILE_DENIED")
@@ -88,8 +103,79 @@ def text_reader(folder):
         ),
         text_name,
         read,
-        f"utf8-v1:{root}:{before.st_dev}:{before.st_ino}",
+        f"utf8-v1:{scope}",
         hint="notlar.txt",
+    )
+
+
+def proposed_text(arguments):
+    text = arguments.get("text")
+    if set(arguments) != {"text"} or not isinstance(text, str) or not text.strip():
+        raise SourceError("WRITE_INPUT")
+    # Keep the reviewer's preview literal, with no hidden direction controls.
+    if re.search(
+        r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\ufeff]", text
+    ):
+        raise SourceError("WRITE_INPUT")
+    if len(text.encode("utf-8")) > TEXT_LIMIT:
+        raise SourceError("FILE_INVALID")
+    return text
+
+
+def publish_text(path, name, proposal):
+    file = path(name)
+    staged = None
+    raw = proposal.text.encode("utf-8")
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=file.parent, prefix=".agentgate-", delete=False
+        ) as handle:
+            staged = Path(handle.name)
+            handle.write(raw)
+            handle.flush()
+            os.fsync(handle.fileno())
+        # Hard-link publication is exclusive even when a target appeared after review.
+        os.link(staged, path(name))
+    except FileExistsError:
+        raise SourceError("FILE_EXISTS") from None
+    except OSError:
+        raise SourceError("WRITE_FAILED") from None
+    finally:
+        if staged is not None:
+            with suppress(OSError, SourceError):
+                path(name)
+                staged.unlink()
+    return {"text": f"{name} oluşturuldu.", "bytes": len(raw)}
+
+
+def text_creator(folder):
+    path, scope = text_root(folder)
+
+    def prepare(name, arguments):
+        text = proposed_text(arguments)
+        try:
+            path(name).lstat()
+        except FileNotFoundError:
+            return Proposal(text)
+        except OSError:
+            raise SourceError("FILE_UNAVAILABLE") from None
+        raise SourceError("FILE_EXISTS")
+
+    return Tool(
+        "files.create",
+        "Metin dosyası oluştur",
+        Control(
+            "APPROVAL",
+            "FILE_CREATE",
+            "Yeni dosya ve içeriği için onay gerekli.",
+            75,
+            "HIGH",
+        ),
+        text_name,
+        lambda name, proposal: publish_text(path, name, proposal),
+        f"create-v1:{scope}",
+        hint="yeni-not.txt",
+        prepare=prepare,
     )
 
 
@@ -154,4 +240,4 @@ def local_tools(directory):
             sample.write(
                 "AgentGate deneme dosyası. Bu metni okumak için bir araç yetkisi verildi."
             )
-    return reader, command_tool()
+    return reader, text_creator(directory), command_tool()

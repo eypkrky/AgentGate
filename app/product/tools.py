@@ -9,6 +9,7 @@ from types import MappingProxyType
 
 from app.services.decisions import ORDER, Control
 
+from .proposals import Proposal
 from .store import now
 
 ORDER_STATUS = "orders.get_status"
@@ -21,11 +22,12 @@ class Tool:
     title: str
     minimum: Control
     valid: Callable[[str], bool]
-    run: Callable[[str], dict]
+    run: Callable[..., dict]
     # A changed destination or operation must invalidate outstanding grants.
     scope: str
     hint: str = ""
     options: tuple[str, ...] = ()
+    prepare: Callable[[str, dict], Proposal] | None = None
 
 
 @dataclass(frozen=True)
@@ -49,7 +51,11 @@ class Action:
             )
         return max(controls, key=lambda c: ORDER.index(c.action))
 
-    def execute(self):
+    def execute(self, proposal=None):
+        if self.tool.prepare:
+            if not isinstance(proposal, Proposal):
+                raise ValueError("Onaylanmış içerik gerekli.")
+            return self.tool.run(self.resource, proposal)
         return self.tool.run(self.resource)
 
 
@@ -61,6 +67,7 @@ class Registry:
                 not re.fullmatch(NAME, tool.name)
                 or tool.name in tools
                 or tool.minimum.action not in ORDER
+                or (tool.prepare is not None and tool.minimum.action != "APPROVAL")
                 or not tool.scope
             ):
                 raise ValueError("Geçersiz veya yinelenen araç tanımı.")

@@ -28,6 +28,11 @@ const mark = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3L35 9V20
 const brand = '<div class="brand">'+mark+'AgentGate</div>'
 const pill = (code,label) => '<span class="pill '+esc(code)+'">'+esc(label||status[code]||code)+'</span>'
 const button = (action,label,id="",cls="ghost") => '<button type="button" class="'+cls+'" data-act="'+action+'" data-id="'+esc(id)+'">'+esc(label)+'</button>'
+Object.assign(messages,{
+ FILE_CREATE:"Yeni dosya için içerik onayı gerekiyor.",FILE_EXISTS:"Bu ad kullanılıyor. Mevcut dosya korunuyor.",
+ WRITE_INPUT:"Yalnızca geçerli, boş olmayan metin gönderebilirsiniz.",WRITE_FAILED:"Yazma tamamlanamadı. Dosya alanını kontrol edin.",
+ WRITE_UNKNOWN:"Yazma sonucu belirsiz. Tekrar denemeden önce hedefi kontrol edin.",PROPOSAL_LOST:"Taslak geçersiz. Yeni bir istek oluşturun."
+})
 const option = (id,label) => '<option value="'+esc(id)+'">'+esc(label)+'</option>'
 const empty = text => '<p class="empty">'+esc(text)+'</p>'
 const field = (title,html) => '<label>'+title+html+'</label>'
@@ -52,6 +57,7 @@ function dialog(title,html){
   if (!$("detail").open) $("detail").showModal()
 }
 $("detail").onclose=()=>{
+  viewing=null
   $("contents").replaceChildren()
   if(document.activeElement===document.body)document.querySelector("main h1")?.focus({preventScroll:true})
 }
@@ -233,7 +239,9 @@ function describe(job){
   let html='<p>'+pill(job.decision)+" "+pill(job.stage)+'</p><p>'+esc(messages[job.code]||job.code)+'</p>'+
     '<p>İşlem <code>'+esc(job.id)+'</code></p><p>'+fmt(job.created)+' · Politika v'+job.policy+'</p>'
   const order=job.tool==="orders.get_status"
-  if(!order)html+='<p>Araç <code>'+esc(job.tool)+'</code></p>'+(job.risk?.resource?'<p>Hedef <strong>'+esc(job.risk.resource)+'</strong></p>':"")
+  const source=job.risk?.resource||state.grants?.find(g=>g.id===job.assignment)?.resource
+  if(!order)html+='<p>Araç <code>'+esc(job.tool)+'</code></p>'+(source?'<p>Hedef <strong>'+esc(source)+'</strong></p>':"")
+  if(job.proposal)html+=proposalView(job.proposal)
   if(job.tool==="process.run"&&job.risk?.resource){
     const info={"python.version":"AgentGate’in kullandığı Python sürümünü gösterir.","python.platform":"AgentGate’in çalıştığı işletim sistemi türünü gösterir."}
     html+='<p>'+esc(info[job.risk.resource])+'</p>'
@@ -257,8 +265,9 @@ function describe(job){
       const people=state.users.filter(u=>u.active&&!u.pending&&u.role==="reviewer")
       html+=people.length?form("reviewOwner",field("İncelemeyi ata",select("reviewer",people.map(p=>option(p.id,p.name)).join(""))),"Sorumluyu kaydet"):empty("Önce bir onay sorumlusu davet edin.")
     }else if(job.stage==="WAITING" && state.user.role==="reviewer" && (!job.reviewer||job.reviewer===state.user.id)){
-      html+='<p>Onaylamadan önce işlemi, kaynağı ve çalışanın görevini kontrol edin.</p>'+
-        button("review","Doğruladım, onayla",job.id,"")+button("reject","Doğrulanamadı, reddet",job.id,"danger")
+      const lost=job.risk?.write&&!job.proposal
+      html+=(lost?empty("İçerik artık doğrulanamıyor. Talebi reddedin."):'<p>Onaylamadan önce işlemi, kaynağı ve çalışanın görevini kontrol edin.</p>'+
+        button("review","Doğruladım, onayla",job.id,""))+button("reject","Doğrulanamadı, reddet",job.id,"danger")
     }else if(job.stage==="READY" && job.user===state.user.id){
       html+=button("execute",order?"Güncel durumu getir":"Onaylanan işlemi çalıştır",job.id,"")
     }
@@ -311,7 +320,7 @@ async function act(action,id){
     draft=null
   }
   if(action==="review"||action==="reject"){
-    await api("reviews/"+id+"/decision",{approve:action==="review",reason:action==="review"?"VERIFIED":"UNCONFIRMED",version:viewing.policy})
+    await api("reviews/"+id+"/decision",{approve:action==="review",reason:action==="review"?"VERIFIED":"UNCONFIRMED",version:viewing.policy,proposal_id:viewing.proposal?.id})
   }
   if(action==="execute"){
     let result=await api("requests/"+id+"/execute",{})
@@ -341,6 +350,7 @@ async function act(action,id){
 async function submit(formEl){
   const data=Object.fromEntries(new FormData(formEl))
   if(formEl.id==="grantForm")return saveGrant(data)
+  if(formEl.id==="writeForm")return submitWrite(formEl,data)
   if(formEl.id.startsWith("shop"))return shopSubmit(formEl.id,data)
   if(formEl.id==="activityFilter"){activityFilter=data;return refresh()}
   if(formEl.id==="login"){

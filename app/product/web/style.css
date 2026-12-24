@@ -115,3 +115,6 @@ nav{margin:22px 0}nav button{padding:9px 12px}
 .toolCatalog section button{margin-top:auto}
 .toolResult{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;color:var(--text);background:var(--field);padding:16px;border-radius:10px}
 .toolRef{overflow-wrap:anywhere;display:block;font-size:.87em;color:var(--muted)}
+#writeForm textarea{width:100%;min-height:155px;resize:vertical;font:14px/1.55 Consolas,monospace}
+.proposal h3{margin-bottom:4px}
+.proposal pre{max-height:27vh;white-space:break-spaces;border:1px solid var(--line);font:14px/1.5 Consolas,monospace}

@@ -6,13 +6,14 @@ from contextlib import asynccontextmanager, suppress
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from .proposals import APPROVAL_TTL
 from .store import Job, audit, lock, now
 
 
 def expire(db, t):
     for job in db.query(Job).filter(
         Job.stage.in_(("PLANNING", "RUNNING", "READY", "WAITING")),
-        Job.created <= t - 300,
+        Job.created <= t - APPROVAL_TTL,
     ):
         job.stage = "UNKNOWN" if job.stage == "RUNNING" else "EXPIRED"
         job.updated = t
@@ -21,7 +22,7 @@ def expire(db, t):
         audit(db, "system", job.stage, job.id)
 
 
-def sweep(sessions):
+def sweep(sessions, proposals=None):
     with sessions() as db:
         lock(db)
         from .insights import generate_daily
@@ -29,6 +30,13 @@ def sweep(sessions):
 
         t = now()
         expire(db, t)
+        if proposals is not None:
+            for job in db.query(Job).filter(Job.stage.in_(("WAITING", "READY"))):
+                if (job.risk or {}).get("write") and not proposals.get(job):
+                    job.stage, job.code, job.updated = "CANCELLED", "PROPOSAL_LOST", t
+                    job.review = "CANCELLED"
+                    audit(db, "system", job.stage, job.id, code=job.code)
+            proposals.sweep(db)
         expire_payments(db, t)
         generate_daily(db, t)
         db.commit()
@@ -36,13 +44,13 @@ def sweep(sessions):
 
 @asynccontextmanager
 async def lifespan(app):
-    await asyncio.to_thread(sweep, app.state.sessions)
+    await asyncio.to_thread(sweep, app.state.sessions, app.state.proposals)
 
     async def reconcile():
         while True:
             await asyncio.sleep(60)
             try:
-                await asyncio.to_thread(sweep, app.state.sessions)
+                await asyncio.to_thread(sweep, app.state.sessions, app.state.proposals)
             except SQLAlchemyError:
                 logging.error(
                     "İş kontrolü ertelendi. Veritabanı bağlantısını inceleyin."

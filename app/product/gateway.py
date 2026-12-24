@@ -13,12 +13,12 @@ from app.services.decisions import decide
 from .auth import Body, human, identify, session
 from .behavior import baseline, control, measure
 from .planner import models
+from .proposals import APPROVAL_TTL
 from .source import SourceError
 from .store import Assignment, Event, Grant, Job, Policy, User, Worker, audit, lock, now
 from .tools import NAME, ORDER_STATUS
 
 router = APIRouter(prefix="/v1")
-APPROVAL_TTL = 300
 
 
 class Query(Body):
@@ -34,6 +34,7 @@ class Review(Body):
     approve: bool
     reason: Literal["VERIFIED", "NOT_REQUIRED", "SCOPE_ERROR", "UNCONFIRMED"]
     version: int = Field(gt=0)
+    proposal_id: str | None = Field(default=None, pattern="^[a-f0-9]{32}$")
 
 
 class Label(Body):
@@ -136,8 +137,8 @@ def finish_error(db, job_id, code, response, status=503, elapsed=None):
     return summary(job)
 
 
-def recheck(db, request, job_id, expected):
-    config = lock(db, shared=True)
+def recheck(db, request, job_id, expected, *, exclusive=False):
+    config = lock(db, shared=not exclusive)
     job = db.get(Job, job_id, populate_existing=True, with_for_update=True)
     if not job or job.stage != expected:
         raise HTTPException(409, "İşlem artık bu durumda değil.")
@@ -189,7 +190,34 @@ def deliver(db, request, response, job_id, expected):
     job.stage = "RUNNING"
     audit(db, job.user, "SOURCE_STARTED", job_id)
     db.commit()
+    if action.tool.prepare:
+        return execute_write(db, request, response, job_id)
     return fetch_result(db, request, response, job_id, action)
+
+
+def execute_write(db, request, response, job_id):
+    # The RUNNING claim above is durable. Serialize the local write with other
+    # writes, revocation and policy changes, including the last access check.
+    job, action = recheck(db, request, job_id, "RUNNING", exclusive=True)
+    proposal = request.app.state.proposals.get(job, consume=True)
+    if not proposal or job.review != "APPROVED" or not action.tool.prepare:
+        finalize(db, job, "CANCELLED", "PROPOSAL_LOST")
+        raise HTTPException(409, "Taslak artık geçerli değil. Yeni talep oluşturun.")
+    started = time.perf_counter()
+    try:
+        result = action.execute(proposal)
+    except SourceError as error:
+        finalize(db, job, "FAILED", str(error))
+        response.status_code = 409 if str(error) == "FILE_EXISTS" else 503
+        return summary(job)
+    except Exception:
+        finalize(db, job, "UNKNOWN", "WRITE_UNKNOWN")
+        response.status_code = 503
+        return summary(job)
+    finalize(
+        db, job, "SUCCESS", job.code, round((time.perf_counter() - started) * 1000, 2)
+    )
+    return {**summary(job), "result": result}
 
 
 def fetch_result(db, request, response, job_id, action):
@@ -260,11 +288,9 @@ def submit(
     allowed = allowed and within_scope(actor, data.tool, data.assignment)
     if data.tool != ORDER_STATUS and data.task:
         allowed = False
-    action = (
-        resolve(request, config, data.tool, assignment)
-        if allowed and not data.arguments
-        else None
-    )
+    action = resolve(request, config, data.tool, assignment) if allowed else None
+    if action and data.arguments and not action.tool.prepare:
+        action = None
     allowed = action is not None
     target = action.target if allowed else ""
     t = now()
@@ -273,6 +299,20 @@ def submit(
     if action:
         floor = action.floor(floor)
     risk = decide(allowed, floor, lambda: baseline(features))
+    proposal = None
+    if action and action.tool.prepare and risk["intervention"] != "BLOCK":
+        if risk["intervention"] != "APPROVAL":
+            raise HTTPException(403, "Yazma için onay gerekli.")
+        try:
+            proposal = action.tool.prepare(action.resource, data.arguments)
+        except SourceError as error:
+            risk.update(
+                intervention="BLOCK",
+                reason_code=str(error),
+                explanation="Dosya isteği doğrulanamadı.",
+            )
+        else:
+            risk.update(write=True, bytes=len(proposal.text.encode("utf-8")))
     risk["tool"] = data.tool
     if allowed and data.tool != ORDER_STATUS:
         risk["resource"] = action.resource
@@ -318,6 +358,13 @@ def submit(
         reason = "UNUSUAL_VOLUME" if decision == "ALLOW" else job.code
         audit(db, actor.user, "RISK_ALERT", job.id, code=reason)
     direct = not data.task and decision in ("ALLOW", "MONITOR")
+    if proposal:
+        if not request.app.state.proposals.add(job, proposal):
+            raise HTTPException(
+                503, "Taslak kapasitesi dolu. Bekleyen istekleri kontrol edin."
+            )
+        job.review, job.stage = "PENDING", "WAITING"
+        audit(db, actor.user, "REVIEW_REQUESTED", job.id)
     if direct:
         job.stage = "RUNNING"
         audit(db, job.user, "SOURCE_STARTED", job.id)
@@ -327,6 +374,9 @@ def submit(
     )
     if direct:
         return fetch_result(db, request, response, job.id, action)
+    if proposal:
+        response.status_code = 202
+        return summary(job)
     if decision == "BLOCK":
         response.status_code = 429 if job.code == "RATE_LIMIT" else 403
         return summary(job)
@@ -378,12 +428,27 @@ def get_job(job_id: str, request: Request, db=Depends(session)):
     }
     if privileged:
         result.update(features=job.features, risk=job.risk, reviewer=job.reviewer)
+    if (
+        actor.role == "reviewer"
+        and job.stage == "WAITING"
+        and job.user != actor.user
+        and job.reviewer in (None, actor.user)
+        and (job.risk or {}).get("write")
+    ):
+        grant = db.get(Grant, job.assignment)
+        proposal = request.app.state.proposals.get(job)
+        if proposal and grant and grant.active and grant.expiry > now():
+            result["proposal"] = proposal.preview()
     return result
 
 
 @router.post("/requests/{job_id}/execute")
 def execute_approved(
-    job_id: str, request: Request, response: Response, db=Depends(session)
+    job_id: str,
+    request: Request,
+    response: Response,
+    data: Body | None = None,
+    db=Depends(session),
 ):
     actor = identify(db, request)
     job = db.get(Job, job_id)
@@ -433,7 +498,13 @@ def assign_review(
 
 
 @router.post("/reviews/{job_id}/decision")
-def review(job_id: str, data: Review, actor=Depends(human), db=Depends(session)):
+def review(
+    job_id: str,
+    data: Review,
+    request: Request,
+    actor=Depends(human),
+    db=Depends(session),
+):
     if actor.role != "reviewer":
         raise HTTPException(403, "İnceleme yetkisi gerekli.")
     config = lock(db)
@@ -457,6 +528,17 @@ def review(job_id: str, data: Review, actor=Depends(human), db=Depends(session))
         raise HTTPException(403, "Bu talep başka bir onay sorumlusuna atandı.")
     if data.approve != (data.reason == "VERIFIED"):
         raise HTTPException(422, "Karar gerekçesini kontrol edin.")
+    if (job.risk or {}).get("write"):
+        proposal = request.app.state.proposals.get(job)
+        grant = db.get(Grant, job.assignment)
+        if data.approve:
+            if not proposal or not grant or not grant.active or grant.expiry <= now():
+                finalize(db, job, "CANCELLED", "PROPOSAL_LOST")
+                raise HTTPException(409, "Taslak veya yetki artık geçerli değil.")
+            if data.proposal_id != proposal.id:
+                raise HTTPException(409, "Onaydan önce yazılacak içeriği inceleyin.")
+        else:
+            request.app.state.proposals.discard(job.id)
     job.review = "APPROVED" if data.approve else "REJECTED"
     job.stage = "READY" if data.approve else "REJECTED"
     job.reviewer, job.reviewed_at, job.updated = actor.user, now(), now()

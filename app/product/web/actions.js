@@ -46,7 +46,8 @@ async function toolAction(action,id){
   return dialog(tool.title,form("grantForm",'<input type="hidden" name="tool" value="'+esc(tool.name)+'">'+
     field("Ajan ve sahibi",select("agent",agents.map(a=>option(a.id,a.name+" · "+(state.users.find(u=>u.id===a.owner)?.name||""))).join("")))+
     field("İzin verilen kaynak",target)+
-    (tool.name==="files.read"?"<small>Dosya alanındaki tek bir UTF-8 metni seçin. Adında yalnızca İngilizce harf, rakam, alt çizgi ve tire kullanın. Uzantı .txt veya .md, boyut en fazla 64 KiB.</small>":"")+
+    (tool.name.startsWith("files.")?"<small>Tek bir dosya adı girin. İngilizce harf, rakam, alt çizgi ve tire kullanın. Uzantı .txt veya .md, boyut en fazla 64 KiB.</small>":"")+
+    (tool.name==="files.create"?"<p>Yeni bir ad seçin. Bu yetki mevcut dosyanın üzerine yazamaz.</p>":"")+
     (tool.name==="process.run"?"<small>python.version Python sürümünü, python.platform işletim sistemi türünü gösterir. Ek parametre kabul edilmez.</small>":"")+
     field("Süre (saat)",entry("hours","","number",'value="1" min="1" max="168"'))+review,"Yetkiyi kaydet"))
  }
@@ -71,9 +72,42 @@ async function toolAction(action,id){
   return toast("Yetki geri alındı.")
  }
  if(action==="grantRun"){
+  if(state.tools.find(t=>t.name===g.tool)?.write)return writeForm(g)
   const job=await api("requests",{agent:g.agent,assignment:g.id,tool:g.tool},{"Idempotency-Key":crypto.randomUUID()})
   return showResult(job)
  }
+}
+
+function writeForm(g){
+ const title=state.tools.find(t=>t.name===g.tool).title
+ dialog(title,'<p>Hedef <strong>'+esc(g.resource)+'</strong></p>'+
+  '<p>İçeriğin tamamı ikinci bir kişi tarafından incelenir. Onaydan sonra işlemi ayrıca çalıştırın.</p>'+
+  form("writeForm",'<input type="hidden" name="assignment" value="'+esc(g.id)+'">'+
+   field("Dosyaya yazılacak metin",'<textarea name="text" rows="9" maxlength="65536" spellcheck="false" autocomplete="off" required></textarea>')+
+   '<small id="writeSize">0 / 65.536 bayt · UTF-8</small>',"İncelemeye gönder"))
+ const formEl=$("writeForm")
+ const input=formEl.elements.namedItem("text")
+ input.oninput=()=>{
+  const size=new TextEncoder().encode(input.value).length
+  $("writeSize").textContent=size.toLocaleString("tr-TR")+" / 65.536 bayt · UTF-8"
+  input.setCustomValidity(size>65536?"Metin 64 KiB sınırını aşıyor.":input.value.trim()?"":"Boş metin gönderilemez.")
+  delete formEl.dataset.key
+ }
+ input.focus()
+}
+
+async function submitWrite(formEl,data){
+ const g=state.grants.find(x=>x.id===data.assignment)
+ if(!g)throw Error("Yetki bulunamadı.")
+ formEl.dataset.key||=crypto.randomUUID()
+ const job=await api("requests",{agent:g.agent,assignment:g.id,tool:g.tool,arguments:{text:data.text}},
+  {"Idempotency-Key":formEl.dataset.key})
+ return showResult(job)
+}
+
+function proposalView(p){
+ return '<div class="proposal"><h3>Yazılacak içerik</h3><small>'+p.bytes.toLocaleString("tr-TR")+
+  ' bayt · UTF-8</small><pre class="toolResult" tabindex="0">'+esc(p.text)+'</pre></div>'
 }
 
 async function saveGrant(data){

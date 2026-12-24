@@ -63,3 +63,28 @@ def test_missing_response_keeps_original_request_key(desktop):
     assert gateway.call("request_action", {})["text"] == "Çalışma notu"
     assert keys[2] != keys[1]
     assert "text" not in gateway.call("check_action", {})
+
+
+def test_mcp_proposes_only_text(desktop):
+    from test_file_actions import approve
+
+    from app.product.desktop import text_creator
+    from app.product.tools import Registry
+
+    e = desktop
+    e.app.state.registry = Registry([text_creator(e.folder)])
+    _, e.lead = e.create("lead", "reviewer")
+    gateway = adapter(e, grant(e, "files.create", "first.md"), "files.create")
+    assert (
+        gateway.call("request_action", {"path": "other.md", "text": "A"})["stage"]
+        == "INVALID_REQUEST"
+    )
+    assert gateway.call("request_action", {})["stage"] == "INVALID_REQUEST"
+    pending = gateway.call("request_action", {"text": "A"})
+    assert pending["stage"] == "WAITING"
+    assert gateway.call("request_action", {"text": "B"}) == pending
+    assert not (e.folder / "first.md").exists()
+    assert approve(e, pending["request"]).status_code == 200
+    assert gateway.call("execute_approved", {"text": "B"})["stage"] == "INVALID_REQUEST"
+    assert gateway.call("execute_approved", {})["stage"] == "SUCCESS"
+    assert (e.folder / "first.md").read_bytes() == b"A"

@@ -374,6 +374,7 @@ def state(
                 "minimum": t.minimum.action,
                 "hint": t.hint,
                 "options": t.options,
+                "write": t.prepare is not None,
             }
             for t in registry.tools.values()
             if t.name != ORDER_STATUS
