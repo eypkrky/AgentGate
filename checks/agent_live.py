@@ -1,5 +1,6 @@
 """Opt-in local Gemma → stdio MCP → disposable AgentGate integration drill."""
 
+import argparse
 import asyncio
 import os
 import secrets
@@ -91,13 +92,13 @@ def wait_model():
     raise RuntimeError("Yerel Gemma sunucusu hazır değil.")
 
 
-async def exercise(path, credentials, grants, manager, reviewer):
+async def exercise(path, credentials, grants, manager, reviewer, *, planner):
     async with connect_agent(*credentials) as session:
         tools = await available(session)
         require(len(tools) == 2, "İki dosya aracı bekleniyor.")
 
         async def select(task, expected):
-            selected = await asyncio.to_thread(choose, task, list(tools))
+            selected = await asyncio.to_thread(planner, task, list(tools))
             print("Selected", selected.split()[0] if selected else "skip", flush=True)
             require(
                 (selected.split()[0] if selected else None) == expected,
@@ -171,6 +172,18 @@ async def exercise(path, credentials, grants, manager, reviewer):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--isolated",
+        action="store_true",
+        help="Run the agent selection in the QuickJS guest",
+    )
+    planner = choose
+    if parser.parse_args().isolated:
+        from examples.isolated_agent import plan
+
+        planner = plan
+        print("Guest: QuickJS/Wasm", flush=True)
     for key in list(os.environ):
         if key.startswith("AGENTGATE_") and key not in {
             "AGENTGATE_LLAMA_SERVER",
@@ -212,7 +225,7 @@ def main():
                     break
                 time.sleep(0.05)
             require(server.started, "Test sunucusu başlatılamadı.")
-            asyncio.run(exercise(path, *provision(stack, password)))
+            asyncio.run(exercise(path, *provision(stack, password), planner=planner))
         finally:
             server.should_exit = True
             thread.join(timeout=10)

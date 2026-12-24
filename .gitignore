@@ -49,3 +49,4 @@ dist/
 
 # Private working notes and machine-specific reports
 /SABAH-RAPORU.md
+node_modules/

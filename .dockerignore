@@ -9,3 +9,4 @@
 **/*.env
 **/*.csv
 **/*.pem
+**/node_modules

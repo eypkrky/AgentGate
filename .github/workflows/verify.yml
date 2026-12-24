@@ -12,6 +12,12 @@ jobs:
           python-version: "3.11"
           cache: pip
       - run: python -m pip install -r requirements.txt -r requirements-ml.txt -r requirements-mcp.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci --ignore-scripts --prefix isolated
+      - run: node --check isolated/worker.cjs
+      - run: node --check isolated/agent.js
       - run: python -m pip check
       - run: python -B -m pytest -q -p no:cacheprovider
       - run: python -B -m checks.pilot
@@ -43,6 +49,6 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install -r requirements.txt -r requirements-mcp.txt
-      - run: python -B -m pytest -q -p no:cacheprovider tests/test_workspace.py tests/test_actions.py tests/test_file_actions.py tests/test_quarantine.py tests/test_versions.py tests/test_insights.py tests/test_identity_flow.py tests/test_security_hardening.py tests/test_firewall_policy.py tests/test_inspector_dlp_taint.py tests/test_mcp_proxy.py
+      - run: python -B -m pytest -q -p no:cacheprovider tests/test_workspace.py tests/test_actions.py tests/test_file_actions.py tests/test_quarantine.py tests/test_versions.py tests/test_insights.py tests/test_identity_flow.py tests/test_security_hardening.py tests/test_firewall_policy.py tests/test_rule_bundles.py tests/test_rule_history.py tests/test_inspector_dlp_taint.py tests/test_mcp_proxy.py
         env:
           AGENTGATE_TEST_POSTGRES: postgresql+psycopg://postgres:local_ci_only@127.0.0.1:5432/postgres

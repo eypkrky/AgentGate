@@ -1,0 +1,9 @@
+{
+  "name": "agentgate-isolated-policy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "One-shot isolated agent decisions with no host bindings",
+  "dependencies": {
+    "quickjs-emscripten": "0.32.0"
+  }
+}
