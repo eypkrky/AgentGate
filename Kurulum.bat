@@ -10,7 +10,7 @@ if not exist ".venv\Scripts\python.exe" (
 if errorlevel 1 goto failed
 ".venv\Scripts\python.exe" -m pip check
 if errorlevel 1 goto failed
-echo Kurulum tamamlandi. Magaza.bat ile baslatin.
+echo Kurulum tamamlandi. AgentGate.bat ile baslatin. Ornek magaza icin Magaza.bat kullanin.
 pause
 exit /b 0
 :failed

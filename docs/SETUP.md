@@ -1,12 +1,12 @@
 # Kurulum ve yapılandırma
 
-Kıyı Kahve sipariş, stok ve dükkândan teslim yönetimi sunar. AgentGate, destek çalışanının kendisine atanmış siparişin durumunu denetimli şekilde görmesini sağlar. Türkçe komut, form ve harici ajan aynı inceleme yoluna girer. Tek kurulum tek işletmeye ayrılır. Ürün profili örnek sipariş üretmez.
+AgentGate bağlı ajanların erişimini işlem öncesinde denetler. [Masaüstü rehberi](ACTIONS.md) dosya, tanılama komutu ve harici ajan bağlantısını açıklar. Kıyı Kahve isteğe bağlı sipariş, stok ve dükkândan teslim örneğidir.
 
 **Kullanım sınırı** · İlk sürüm kontrollü yerel doğrulamaya hazır. Gerçek veriye geçiş için işletme yetkisi, veri işleme gerekçesi, kaynak hesaplarının kapsamı ve işletim kontrolleri doğrulanmalı. Ajanlara siparişi değiştirme, para transferi, finansal dışa aktarma veya müşteri listesi erişimi verilmez.
 
 ## Windows’ta başlatma
 
-**Önce `Magaza.bat` dosyasını aç.** [Mağaza](http://127.0.0.1:8765/shop/) ve [yönetim](http://127.0.0.1:8765/) birlikte çalışır. [İlk siparişten teslimata kadar ayrıntılı kılavuz](KIYI.md) ajan atama ve onay adımlarını da açıklar.
+**Yerel paneli `AgentGate.bat` ile aç.** Kıyı Kahve için `Magaza.bat` kullan. [Mağaza](http://127.0.0.1:8765/shop/) ve [yönetim](http://127.0.0.1:8765/) birlikte çalışır. [İlk siparişten teslimata kadar ayrıntılı kılavuz](KIYI.md) ajan atama ve onay adımlarını da açıklar.
 
 **Hesapsız prova** için `Odeme-Kontrol.bat` imzalı örnek ödeme yanıtlarını sınar. `Pilot-Kontrol.bat` dört destek hesabıyla 120 isteği, stok ve yedek geri dönüşünü denetler. İkisi de geçici dosyalar kullanır.
 
@@ -20,7 +20,7 @@ Başka bir bilgisayarda Python 3.11 ile önce `Kurulum.bat` çalıştır. İste�
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m pip check
-.\Magaza.bat
+.\AgentGate.bat
 ```
 
 İlk açılışta bir yönetici adı ve en az 12 karakterlik bir parola belirle. Ad için küçük İngilizce harf ve rakam kullan. Parola yazılırken ekranda görünmez. Tarayıcı kendiliğinden açılmazsa [yerel paneli aç](http://127.0.0.1:8765/). Adresi tam bu şekilde kullan. Terminali açık tut. Çıkarken Ctrl+C ile kapat.

@@ -1,6 +1,8 @@
 # Harici ajan ve doğrulama
 
-## Yetki devri
+Dosya ve komut istekleri için [masaüstü yetkileri ve MCP](ACTIONS.md) adımlarını izle. Sipariş erişimi ayrı bir yetki türüdür.
+
+## Sipariş yetkisi devri
 
 Ajan sahibi bir destek kullanıcısıdır. Yönetici Ajanlar ekranından anahtarı bir kez üretir. Destek kullanıcısı kendi hesabındaki Ajanlar ekranından beş dakikalık yetki verir. İki gizli değer birbirinden bağımsızdır. Harici çağrıda aynı anda tarayıcı çerezi kullanılmaz. Oturum sona ererse, kullanıcı erişimi kapatılırsa veya anahtar yenilenirse yetki devri geçersizdir.
 
@@ -54,7 +56,7 @@ Kurum onayıyla yeterli bağımsız etiket biriktiğinde `python -m app.product.
 
 Model karşılaştırması, uyarı almayan işlerden de örnek seçilerek sürdürülmeli. Kural reddi, onay sorumlusunun kararı, teknik hata ve bağımsız etiket ayrı tutulur. Verileri işletmeler arasında birleştirme.
 
-## MCP üzerinden yerel istemci
+## MCP üzerinden sipariş istemcisi
 
 `Kurulum.bat` MCP paketini içerir. Elle kurulumda `python -m pip install -r requirements-mcp.txt` kullan. MCP istemcisini yerel stdio sunucusunu şu şekilde başlatacak biçimde ayarla.
 

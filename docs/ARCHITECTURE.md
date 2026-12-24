@@ -2,14 +2,14 @@
 
 # Bir ajan isteğinin yaşam döngüsü
 
-Uygulama tek mağaza için çalışır. Geçerli araç `orders.get_status`. İstemci bir ajan ve atama seçer. Sipariş kimliğini sunucu, oturum sahibinin geçerli atamasından alır.
+Her kurulum kendi kullanıcılarını, ajanlarını ve politikalarını yönetir. Ajan, araç adı ve atama kimliği sunar. Sunucu [araç kaydından](../app/product/tools.py) çalıştırıcıyı, veritabanından yetkili hedefi seçer. [Masaüstü araçları](ACTIONS.md) ve Kıyı Kahve aynı karar akışını kullanır.
 
 ```mermaid
 flowchart TD
     A["Destek paneli · Python istemcisi · MCP"] --> B["POST /v1/requests"]
     B --> C{"Kimlik, atama, kota ve politika"}
     C -->|BLOCK| D["Reddi kaydet ve dur"]
-    C -->|Diğer kararlar| E{"Türkçe komut var mı?"}
+    C -->|Diğer kararlar| E{"Türkçe sipariş sorusu var mı?"}
     E -->|Evet| F["Model önerisini doğrula"]
     E -->|Hayır| G{"Onay gerekiyor mu?"}
     F -->|orders.get_status| G
@@ -17,23 +17,29 @@ flowchart TD
     G -->|APPROVAL| I["Ayrı inceleyici karar verir"]
     I -->|Ret veya süre sonu| J["Talebi kapat"]
     I -->|Onay ve çalışanın yürütme isteği| K["Yetkiyi ve kotayı tekrar kontrol et"]
-    G -->|ALLOW veya MONITOR| L["Atanmış siparişi oku"]
+    G -->|ALLOW veya MONITOR| L["Yetkili aracı sabit hedefte çalıştır"]
     K -->|Geçerli| L
     K -->|Yetki veya kota değişti| J
-    L --> M["Durumu çalışana ilet ve sonucu kaydet"]
+    L --> M["Yetkiyi tekrar kontrol et, yanıtı ilet ve işlem durumunu kaydet"]
 ```
 
 ## Erişime kim karar veriyor?
 
-- **Destek çalışanı** kendisine atanmış sipariş için sorgu yapar. Harici ajan ayrıca kendi anahtarını ve çalışan tarafından verilen kısa süreli yetkiyi sunar.
-- **Sunucu** mağazayı, rolü, ajan sahibini, atamanın geçerliliğini ve kotayı kontrol eder. Aynı iş için yinelenen istek anahtarı ikinci teslim oluşturmaz.
-- **Model** yalnızca komut varsa devreye girer. Öneri `orders.get_status`, `clarify` veya `unsupported` olabilir. Modelin serbest argüman vererek bir sipariş seçebileceği alan yoktur.
+- **Destek çalışanı** atanmış araç ve kaynak için istek gönderir. Harici ajan ayrıca kendi anahtarını ve çalışan tarafından verilen kısa süreli yetkiyi sunar.
+- **Sunucu** araç kaydını, kapsamı, rolü, ajan sahibini, atamanın geçerliliğini ve kotayı kontrol eder. Aynı iş için yinelenen istek anahtarı ikinci teslim oluşturmaz.
+- **Yerel planlayıcı** yalnızca Türkçe sipariş komutlarında devreye girer. Öneri `orders.get_status`, `clarify` veya `unsupported` olabilir. Modelin serbest argüman vererek bir sipariş seçebileceği alan yoktur.
 - **Onay sorumlusu** gerekçeli karar verir. Onay alan çalışan beş dakikalık işlem süresi içinde isteği yeniden çalıştırır. Oturum, ajan, atama, politika sürümü ve güncel kota tekrar denetlenir.
 - **Denetçi** sonuçlanmış işleri etiketleyebilir. Bir işlemi yapan veya onaylayan kişi aynı işlem için bağımsız etiket veremez.
 
+## Araçların sınırları
+
+`Registry` kayıtlı araçlardan birini bulur ve çalıştırmadan hedefi doğrular. Eski sipariş atamaları `assignments` içinde kalır. Diğer yetkiler `tool_grants` içinde ajana, çalışana, kaynağa ve süreye bağlıdır. Hedef veya araç kapsamı değişirse eski yetki ile işlem çalışmaz. `Action.floor` kota, araç ve yönetici şartlarından en sıkı olanı seçer. Yetki eksikliği, tanımsız araç ve serbest argümanlar çalıştırma aşamasına geçemez.
+
+`logins.grant_id` dış masaüstü oturumunu tek bir atamayla sınırlar. Önceki dış oturumların erişimi siparişlerle sınırlı kalır. Yönetici ve onay işlemleri insan oturumu gerektirir. Sunucunun dışından açılan terminaller ve doğrudan API bağlantıları bu mimarinin dışında kalır.
+
 ## Politika ve ölçüm
 
-İlk kurulumda on dakikalık pencerede 12. farklı sipariş izlemeye, 18. farklı sipariş onaya gider. 20 farklı siparişin üzeri veya 60 çağrıdan sonraki yeni istek engellenir. Yetki eksikliği tek başına engel oluşturur. Ek risk kuralları daha sıkı bir karar üretebilir.
+İlk kurulumda on dakikalık pencerede 12. farklı kaynak izlemeye, 18. farklı kaynak onaya gider. 20 farklı kaynağın üzeri veya 60 çağrıdan sonraki yeni istek engellenir. Yetki eksikliği tek başına engel oluşturur. Ek risk kuralları daha sıkı bir karar üretebilir.
 
 [Otomatik prova](../checks/pilot.py) bu eşikleri daha az siparişle sınamak için ayrı veritabanında 2, 4, 6 ve 60 değerlerini kullanır. [Makine öğrenmesi deneyi](../app/product/experiment.py) çevrimdışı karşılaştırma yapar. Deneyin çıktıları politika kararını değiştirmez.
 
@@ -43,6 +49,7 @@ flowchart TD
 |---|---|
 | Uygulama ve yerel kurulum | [main.py](../app/product/main.py) · [manage.py](../app/product/manage.py) |
 | Oturum, davet ve kurumsal kimlik | [auth.py](../app/product/auth.py) · [oidc.py](../app/product/oidc.py) |
+| Araç kaydı ve masaüstü | [tools.py](../app/product/tools.py) · [desktop.py](../app/product/desktop.py) · [MCP bağlantısı](../examples/desktop_mcp.py) |
 | Karar, davranış ve onay | [gateway.py](../app/product/gateway.py) · [behavior.py](../app/product/behavior.py) · [decisions.py](../app/services/decisions.py) |
 | Model ve harici istemci | [planner.py](../app/product/planner.py) · [Python örneği](../examples/request_status.py) · [MCP aracı](../examples/agentgate_mcp.py) |
 | Sipariş ve ödeme | [shop.py](../app/product/shop.py) · [source.py](../app/product/source.py) · [payments.py](../app/product/payments.py) |

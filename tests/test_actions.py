@@ -334,3 +334,41 @@ def test_delegated_approval_never_crosses_tool_scope(command):
     e.process.assert_not_called()
     assert external.post(path).status_code == 200
     e.process.assert_called_once()
+
+
+def test_custom_tool_uses_shared_policy_without_order_source(env):
+    from fastapi.testclient import TestClient
+    from test_workspace import BASE, PASS
+
+    from app.product.main import create_app
+    from app.product.source import Orders
+    from app.product.tools import Tool
+    from app.services.decisions import Control
+
+    lookup = Mock(return_value={"text": "Free"})
+    calendar = Tool(
+        "calendar.availability",
+        "Oda durumunu göster",
+        Control("MONITOR", "CALENDAR_READ", "Takvim sorgusu izleniyor."),
+        lambda room: room == "meeting-room",
+        lookup,
+        "calendar-v1",
+    )
+    # No store backend, order adapter or language model is needed for this tool.
+    workspace = create_app(env.sessions, Orders(store="testonly"), tools=[calendar])
+    env.admin = TestClient(workspace, base_url=BASE, headers={"X-AgentGate": "1"})
+    env.staff = TestClient(workspace, base_url=BASE, headers={"X-AgentGate": "1"})
+    for client, name in ((env.admin, "manager"), (env.staff, "staff")):
+        assert (
+            client.post("/v1/login", json={"name": name, "password": PASS}).status_code
+            == 200
+        )
+    g = grant(env, calendar.name, "meeting-room")
+    assert call(env, calendar.name, g, arguments={"room": "hall"}).status_code == 403
+    lookup.assert_not_called()
+    answer = call(env, calendar.name, g)
+    assert answer.json()["decision"] == "MONITOR"
+    assert answer.json()["result"] == {"text": "Free"}
+    assert env.admin.post("/v1/pause?paused=true").status_code == 200
+    assert call(env, calendar.name, g).status_code == 403
+    lookup.assert_called_once_with("meeting-room")

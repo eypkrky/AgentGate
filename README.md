@@ -4,24 +4,32 @@
 
 <p align="center">
   <a href="#hızlı-başlangıç"><strong>Hızlı&nbsp;başlangıç</strong></a> &nbsp; · &nbsp;
-  <a href="docs/TOUR.md">Ekran&nbsp;turu</a> &nbsp; · &nbsp;
+  <a href="docs/ACTIONS.md">Masaüstü&nbsp;ajanları</a> &nbsp; · &nbsp;
   <a href="docs/ARCHITECTURE.md">Mimari</a> &nbsp; · &nbsp;
   <a href="docs/INTEGRATION.md">API&nbsp;ve&nbsp;MCP</a> &nbsp; · &nbsp;
   <a href="docs/README.en.md">English</a>
 </p>
 
-**AgentGate**, yapay zekâ ajanlarının sipariş verilerine erişimini denetleyen bir FastAPI uygulamasıdır. Destek çalışanı *“Bu sipariş hangi aşamada?”* diye sorar. Model bir araç önerir. Sunucu, çalışana hangi siparişin atandığını ve o anda sorgu yapıp yapamayacağını kontrol eder.
+**AgentGate**, bağlı ajanların araç isteklerini çalıştırmadan önce denetler. Ajan bir dosya okumak, tanımlı bir komutu çalıştırmak veya sipariş durumu öğrenmek istediğinde sunucu kimliği, hedefi, süreyi ve kotayı kontrol eder. Gerektiğinde başka bir kişinin onayını bekler.
 
-Projede bu akışı deneyebileceğiniz bir mağaza da var. **Kıyı Kahve** üzerinden sipariş oluşturabilir, bir destek çalışanına görev verebilir ve kararın gerekçesini yönetim panelinde inceleyebilirsiniz.
+İstekler [REST API veya MCP](docs/ACTIONS.md) üzerinden gelir. AgentGate dışında doğrudan dosyalara, terminale veya başka araçlara erişen uygulamalar bu denetimin dışında kalır. [Kıyı Kahve](docs/KIYI.md) aynı karar motorunu kullanan örnek mağazadır.
 
 <table>
-  <tr><th width="50%"><a href="docs/assets/home.png">AgentGate · Yönetim paneli</a></th><th width="50%"><a href="docs/assets/store.png">Kıyı Kahve · Mağaza</a></th></tr>
-  <tr><td width="50%"><a href="docs/assets/home.png"><img width="100%" alt="120 test isteğinin sonuçları ve son işlemler" src="docs/assets/home.png"></a></td><td width="50%"><a href="docs/assets/store.png"><img width="100%" alt="Kıyı Kahve ürün kataloğu ve kavurma filtreleri" src="docs/assets/store.png"></a></td></tr>
+  <tr><th width="50%"><a href="docs/assets/tools.png">Araç yetkileri</a></th><th width="50%"><a href="docs/TOUR.md">Kararlar ve geçmiş</a></th></tr>
+  <tr><td width="50%"><a href="docs/assets/tools.png"><img width="100%" alt="Tek dosya için izlemeli, tek komut için onaylı erişim" src="docs/assets/tools.png"></a></td><td width="50%"><a href="docs/assets/home.png"><img width="100%" alt="120 test isteğinin sonuçları ve son işlemler" src="docs/assets/home.png"></a></td></tr>
 </table>
 
-## Bir sorgu nasıl sonuçlanır?
+## Hangi işlemler hazır?
 
-Ajan yalnızca `orders.get_status` aracını kullanabilir. Sipariş numarası sunucudaki süreli atamadan gelir. Ajan kendine başka bir sipariş seçemez, müşteri listesini okuyamaz veya iade başlatamaz.
+| Araç | Sunucunun izin verdiği hedef | En düşük denetim |
+|---|---|---|
+| `files.read` | Ayrılmış klasörde tek bir UTF-8 metni | İzleme |
+| `process.run` | Python sürümü veya işletim sistemi türü | Ayrı kişi onayı |
+| `orders.get_status` | Çalışana atanmış bir sipariş | Yetki kontrolü |
+
+Kayıtsız araçlar ve istemciden gelen ek çalıştırma parametreleri engellenir. [Yeni araç ekleme](docs/ACTIONS.md#yeni-araç-ekleme) sunucu tarafında yapılır.
+
+### Örnek karar dağılımı · Kıyı Kahve
 
 | Karar | Sunucunun yaptığı işlem | Adet |
 |---|---|---:|
@@ -38,15 +46,15 @@ Windows, Python 3.11 ve ilk kurulum için internet bağlantısı gerekir. Projey
 
 ```powershell
 .\Kurulum.bat
-.\Magaza.bat
+.\AgentGate.bat
 ```
 
 1. İlk açılışta bir yönetici hesabı oluşturun. Parola yazarken terminalde görünmez. Sunucu çalışırken terminali açık bırakın.
-2. [Mağazada](http://127.0.0.1:8765/shop/) sepete bir kahve ekleyip sipariş verin. Takip kodunu saklayın.
-3. [Yönetim panelinde](http://127.0.0.1:8765/) **Kullanıcılar** bölümünden destek çalışanı davet edin. **Ajanlar** bölümünde ona bir ajan bağlayın. **Mağaza → Destek ata** ile siparişi seçin.
-4. Ayrı bir gizli pencerede daveti etkinleştirin. Destek hesabıyla giriş yapın ve komut alanını boş bırakarak **Durumu doğrula** düğmesine basın.
+2. [Yönetim panelinde](http://127.0.0.1:8765/) **Kullanıcılar** bölümünden bir destek çalışanı davet edin. Ayrı bir tarayıcı oturumunda daveti etkinleştirin.
+3. Yönetici olarak **Ajanlar** bölümünde çalışanı bir ajana bağlayın. **Araç yetkileri → Metin dosyasını oku → Yetki ver** yoluyla `ornek.txt` dosyasını seçin.
+4. Çalışan hesabında **Araç yetkileri → Çalıştır** düğmesine basın. Yönetici olarak yetkiyi geri alın. Çalışanın panelini yenileyince yetkinin kaldırıldığını görebilirsiniz.
 
-Form üzerinden ilk sorgu için model gerekmez. Türkçe komutlar için [yerel model ayarlarını](docs/SETUP.md#model) yapın. Model ağırlıkları pakete dahil değildir. Sunucuyu `Ctrl+C` ile durdurabilirsiniz.
+Panelden deneme için model gerekmez. [Masaüstü ajanını bağlamak](docs/ACTIONS.md) için MCP veya API kullanın. Türkçe sipariş komutları için [yerel model ayarlarını](docs/SETUP.md#model) yapın. Mağazayı doğrudan açmak için `Magaza.bat` kullanın. Sunucuyu `Ctrl+C` ile durdurabilirsiniz.
 
 ## Deneyin
 
@@ -56,7 +64,7 @@ Form üzerinden ilk sorgu için model gerekmez. Türkçe komutlar için [yerel m
 | `.\Odeme-Kontrol.bat` | Ödeme imzası, tutar, zaman aşımı ve stok kontrollerini çevrimdışı sınar. |
 | `.\AgentGate-Kontrol.bat` | Otomatik test paketini çalıştırır. |
 
-**Kullanım kapsamı · 0.4** &nbsp; Yerel mağazada ödeme teslim sırasında kaydedilir. [iyzico sandbox](docs/IYZICO.md) ayrı bir test mağazası kullanır. Canlı kart tahsilatı yoktur. Bu sürüm kontrollü yerel kullanım içindir. Mağazayı doğrudan internete açmayın.
+**Kullanım kapsamı · 0.5 geliştirme dalı** &nbsp; Masaüstü araçları yerel SQLite kurulumunda açılır. [iyzico sandbox](docs/IYZICO.md) ayrı bir test mağazası kullanır. Canlı kart tahsilatı yoktur. Bu sürüm kontrollü yerel kullanım içindir. Mağazayı doğrudan internete açmayın.
 
 ## Belgeler
 

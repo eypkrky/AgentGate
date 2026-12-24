@@ -45,7 +45,7 @@ def create_app(sessions=None, source=None, plan=None, *, sandbox=None, tools=())
         source = shop.bind(sessions)
     app = FastAPI(
         title="AgentGate",
-        version="0.4.0",
+        version="0.5.0-dev",
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,

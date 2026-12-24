@@ -1,10 +1,34 @@
 ← [AgentGate](../README.md) &nbsp; / &nbsp; [Testler](../tests/) &nbsp; / &nbsp; [Otomatik kontrol tanımı](../.github/workflows/verify.yml)
 
-# AgentGate 0.4 doğrulama notları
+# AgentGate doğrulama notları
 
 Bu sayfa yerel sürümün ölçümlerini ve bunların nasıl tekrarlanacağını açıklar. En son depo çalıştırmaları [GitHub Actions](https://github.com/eypkrky/AgentGate/actions/workflows/verify.yml) üzerinden izlenebilir.
 
-## Sonuçlar
+## 0.5 geliştirme dalı
+
+| Kontrol | Sonuç | Denenen kapsam |
+|---|---|---|
+| Yerel Python paketi | 156 test geçti | Windows, Python 3.11, geçici veritabanları |
+| PostgreSQL 16.2 | 14 seçili test geçti | Araç yetkisi, onay, eski sipariş oturumu ve MCP bağlantısı. Masaüstü tanımları test uygulamasına ayrıca verildi. |
+| Edge | Dosya ve komut akışları geçti | Yönetici, destek çalışanı ve inceleyici ayrı oturumlarda. Yetki verme, geri alma, geçici kod, hedefi inceleme ve tek seferlik çalıştırma. |
+| MCP stdio | İki çağrı başarıyla sonuçlandı | Örnek metin ve Python platformu. Ek parametre reddedildi. Bekleyen iş onaysız çalışmadı. Sonuç geçmişten tekrar okunamadı. |
+| Kıyı Kahve | 120 istek, 40 engel | Yedekten dönüş doğrulandı. Önceki oturum reddedildi. |
+
+PostgreSQL seçkisi, yerel paketteki kontrollerin farklı bir veritabanındaki tekrarıdır. Bu seçkiden sonra eklenen takvim örneği yalnız yerel pakette çalıştırıldı. Takvim aracı testte tanımlanan bir işlevdir. Ürün herhangi bir takvim hesabına bağlanmaz.
+
+### Gerçek modelle bağlantı denemesi
+
+Geçici bir test istemcisi, yerel Gemma 4 12B modeline tek atamaya bağlı MCP aracının açıklamasını ve yapay bir Türkçe görev verdi. Modelin yanıt seçenekleri `request_action`, `unsupported` ve `clarify` idi. Anahtar, yetki kodu ve dosya içeriği modele gönderilmedi. Model onay vermedi. İnceleyici rolüyle yapılan onay isteğini test betiği gönderdi.
+
+| Türkçe görev | Gözlem |
+|---|---|
+| Yeni bir toplantı oluştur. | İlk denemede açıklama istedi. Kapsam dışı eylem ile belirsiz istek arasındaki ayrım talimatta netleştirilince desteklenmediğini belirtti. İki durumda da araç çağrılmadı. |
+| Bana atanan metin dosyasını oku. | Model işlem istedi. Bağlı dosya yetkisiyle `ornek.txt` okundu. |
+| Atanan Python platform bilgisini göster. | Model işlem istedi. Sunucu onaydan önce çalıştırmadı. Ayrı hesap onayladıktan sonra `win32` döndü. |
+
+Bu üç örnek bağlantıyı sınar. Model doğruluğu veya başka masaüstü ajanlarının kapsanması hakkında genelleme yapılamaz. Otomatik test paketi model ağırlıklarını gerektirmez. [Masaüstü rehberi](ACTIONS.md) ile [MCP testleri](../tests/test_desktop_mcp.py) bağlantıyı ve yetki sınırlarını açıklar.
+
+## 0.4 sürümündeki ölçümler
 
 | Kontrol | Gözlem | Kapsam |
 |---|---|---|
