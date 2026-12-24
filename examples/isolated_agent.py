@@ -21,6 +21,16 @@ class IsolationError(RuntimeError):
     pass
 
 
+def require_windows():
+    if os.name != "nt":
+        raise IsolationError("Zorunlu işlem yalıtımı için 64 bit Windows gerekiyor.")
+    try:
+        from .windows_box import run_worker
+    except (ImportError, AttributeError, OSError):
+        raise IsolationError("Windows AppContainer desteği yüklenemedi.") from None
+    return run_worker
+
+
 def guest_decision(script, task, intent, offers):
     """One fresh VM per turn. No fallback to native JavaScript."""
     node = shutil.which("node")
@@ -44,26 +54,16 @@ def guest_decision(script, task, intent, offers):
             "source": code.decode("utf-8-sig"),
             "input": {"task": task, "intent": intent, "offers": offers},
         }
-        process = subprocess.run(
-            [node, "--max-old-space-size=64", str(RUNTIME / "worker.cjs")],
-            input=json.dumps(message).encode(),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            cwd=RUNTIME,
-            env={k: os.environ[k] for k in ("SystemRoot", "WINDIR") if k in os.environ},
-            timeout=6,
-            check=True,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-        if not re.fullmatch(rb"-1|[0-9]{1,3}", process.stdout):
+        result = require_windows()(node, RUNTIME, message)
+        if not re.fullmatch(rb"-1|[0-9]{1,3}", result):
             raise IsolationError("Geçersiz ajan yanıtı.")
-        index = int(process.stdout)
+        index = int(result)
         if index >= len(offers):
             raise IsolationError("Seçim izin verilen araçlar arasında yok.")
         return index
     except (UnicodeError, OSError, subprocess.SubprocessError):
         raise IsolationError(
-            "Ajan sınırları aştı veya çalıştırılamadı. İstek gönderilmedi."
+            "Windows yalıtımı doğrulanamadı veya ajan sınırları aştı. Araç isteği gönderilmedi."
         ) from None
 
 
@@ -116,7 +116,29 @@ async def execute(session, task, script):
 async def run():
     parser = argparse.ArgumentParser(description="AgentGate yalıtılmış dosya ajanı")
     parser.add_argument("--agent", type=Path, default=DEFAULT_AGENT)
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Model veya ajan anahtarı olmadan Windows yalıtımını doğrula",
+    )
     args = parser.parse_args()
+    require_windows()
+    if args.check:
+        index = guest_decision(
+            DEFAULT_AGENT,
+            "kontrol.txt oku",
+            "files.read",
+            [{"tool": "files.read", "resource": "kontrol.txt"}],
+        )
+        if index != 0:
+            raise IsolationError("Deneme kararı doğrulanamadı.")
+        print(
+            "Windows LPAC doğrulandı. Deneme dosyasına doğrudan erişim ve 127.0.0.1 bağlantısı reddedildi."
+        )
+        print(
+            "Alt süreç yasağı ve QuickJS kararı doğrulandı. AgentGate üzerinden işlem yapılmadı."
+        )
+        return
     agent = os.getenv("AGENTGATE_AGENT_ID") or input("Ajan kimliği > ").strip()
     key = os.getenv("AGENTGATE_AGENT_KEY") or getpass.getpass("Ajan anahtarı > ")
     token = os.getenv("AGENTGATE_DELEGATION") or getpass.getpass("Geçici yetki kodu > ")
@@ -128,6 +150,8 @@ async def run():
 if __name__ == "__main__":
     try:
         asyncio.run(run())
+    except IsolationError as error:
+        raise SystemExit(str(error)) from None
     except (KeyboardInterrupt, EOFError):
         raise SystemExit("Kapatıldı.") from None
     except Exception:

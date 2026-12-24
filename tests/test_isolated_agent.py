@@ -1,6 +1,7 @@
 """Contract and resource tests for the optional QuickJS guest runner."""
 
 import asyncio
+import os
 import shutil
 from unittest.mock import AsyncMock, patch
 
@@ -15,9 +16,10 @@ EDIT = "files.update on 'notlar.txt' (minimum=APPROVAL)."
 TASK = "notlar.txt dosyasını oku."
 OFFERS = [{"tool": "files.read", "resource": "notlar.txt"}]
 runtime = pytest.mark.skipif(
-    not shutil.which("node")
+    os.name != "nt"
+    or not shutil.which("node")
     or not (agent.RUNTIME / "node_modules" / "quickjs-emscripten").is_dir(),
-    reason="Run npm ci --ignore-scripts --prefix isolated first.",
+    reason="Windows required. Run npm ci --ignore-scripts --prefix isolated first.",
 )
 
 
@@ -128,5 +130,31 @@ def test_host_only_executes_ready_once(review):
             if review == "READY":
                 expected.append("execute_approved")
             assert [args.args[1] for args in call.await_args_list] == expected
+
+    asyncio.run(exercise())
+
+
+def test_unsupported_platform_does_not_run_agent():
+    with (
+        patch.object(agent.os, "name", "posix"),
+        pytest.raises(agent.IsolationError, match="Windows"),
+    ):
+        agent.require_windows()
+
+
+@runtime
+def test_no_request_or_native_fallback_when_os_launch_fails():
+    async def exercise():
+        with (
+            patch.object(agent, "available", AsyncMock(return_value={READ: "grant_1"})),
+            patch.object(agent, "choose", return_value=READ),
+            patch("examples.windows_box.run_worker", side_effect=OSError("denied")),
+            patch.object(agent.subprocess, "run") as native,
+            patch.object(agent, "call", AsyncMock()) as call,
+        ):
+            with pytest.raises(agent.IsolationError):
+                await agent.execute(None, TASK, agent.DEFAULT_AGENT)
+            native.assert_not_called()
+            call.assert_not_called()
 
     asyncio.run(exercise())

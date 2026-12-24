@@ -2,8 +2,10 @@
 
 import argparse
 import asyncio
+import json
 import os
 import secrets
+import shutil
 import socket
 import tempfile
 import threading
@@ -171,19 +173,52 @@ async def exercise(path, credentials, grants, manager, reviewer, *, planner):
         )
 
 
+def check_direct_access(path):
+    # Exercise native Node APIs outside QuickJS against the exact disposable
+    # file that will then be read and edited through the MCP grant.
+    from examples.windows_box import _run, private_runtime
+
+    probe = """
+    const fs = require("node:fs")
+    const file = JSON.parse(fs.readFileSync(0, "utf8"))
+    for (const mode of ["r", "r+"]) {
+      try { fs.closeSync(fs.openSync(file, mode)) }
+      catch (e) {
+        if (e.code === "EPERM" || e.code === "EACCES") continue
+        throw e
+      }
+      process.exit(1)
+    }
+    process.stdout.write("denied")
+    """
+    node = shutil.which("node")
+    require(node is not None, "Node.js gerekiyor.")
+    with private_runtime() as (folder, sid):
+        result = _run(
+            folder, [node, "-e", probe], sid, json.dumps(str(path)).encode(), 6, 6
+        )
+        require(
+            result == b"denied" and path.read_bytes() == b"Taslak",
+            "Doğrudan erişim engellenmedi.",
+        )
+    print("OS: direct read and write access denied for the same test file", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--isolated",
         action="store_true",
-        help="Run the agent selection in the QuickJS guest",
+        help="Require Windows LPAC and QuickJS for the agent selection",
     )
     planner = choose
     if parser.parse_args().isolated:
-        from examples.isolated_agent import plan
+        from examples.isolated_agent import plan, require_windows
+
+        require_windows()
 
         planner = plan
-        print("Guest: QuickJS/Wasm", flush=True)
+        print("Guest: Windows LPAC + QuickJS/Wasm", flush=True)
     for key in list(os.environ):
         if key.startswith("AGENTGATE_") and key not in {
             "AGENTGATE_LLAMA_SERVER",
@@ -207,6 +242,8 @@ def main():
         )
         path = root / "files" / "notlar.txt"
         path.write_bytes(b"Taslak")
+        if planner is not choose:
+            check_direct_access(path)
         process = model_runtime.start_local()
         stack.callback(model_runtime.stop_local, process)
         wait_model()

@@ -22,8 +22,12 @@ if not exist "isolated\node_modules\quickjs-emscripten\package.json" (
     exit /b 1
   )
 )
-echo AgentGate.bat ve yerel model acik olmali.
-".venv\Scripts\python.exe" -B -m examples.isolated_agent
+if /i "%~1"=="--check" (
+  ".venv\Scripts\python.exe" -B -m examples.isolated_agent --check
+) else (
+  echo Windows AppContainer zorunlu. AgentGate.bat ve yerel model acik olmali.
+  ".venv\Scripts\python.exe" -B -m examples.isolated_agent
+)
 set "result=%errorlevel%"
-pause
+if /i not "%~1"=="--check" pause
 exit /b %result%

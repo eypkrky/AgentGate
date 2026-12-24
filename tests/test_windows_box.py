@@ -9,10 +9,10 @@ from unittest.mock import patch
 
 import pytest
 
-if os.name != "nt":
+if os.name == "nt":
+    from examples import windows_box as box
+else:
     pytest.skip("Windows AppContainer tests", allow_module_level=True)
-
-from examples import windows_box as box
 
 NODE = shutil.which("node")
 pytestmark = pytest.mark.skipif(not NODE, reason="Windows node.exe required")
@@ -35,6 +35,12 @@ def test_os_enforces_read_only_files_no_secrets_and_no_network(tmp_path, monkeyp
       create:test(()=>fs.writeFileSync(host+'.new','new',{flag:'wx'})),
       runtime:test(()=>fs.writeFileSync('control.txt','modified'))
     };
+    const target=require('node:path').resolve('probe.exe');
+    results.canSeeProgram=fs.existsSync(target);
+    const attempt=require('node:child_process').spawnSync(target,['/?'],{
+      stdio:'ignore',windowsHide:true,timeout:1000
+    });
+    results.childDenied=!!attempt.error && !attempt.pid && attempt.status===null;
     const done=network=>process.stdout.write(JSON.stringify({...results,network}));
     const socket=net.connect({host:'127.0.0.1',port});
     socket.setTimeout(1500);
@@ -46,11 +52,16 @@ def test_os_enforces_read_only_files_no_secrets_and_no_network(tmp_path, monkeyp
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         (root / "control.txt").write_bytes(b"readable")
+        shutil.copyfile(
+            Path(os.environ["SystemRoot"]) / "System32" / "where.exe",
+            root / "probe.exe",
+        )
         payload = json.dumps(
             {"host": str(canary), "port": listener.getsockname()[1]}
         ).encode()
         result = json.loads(box._run(root, [NODE, "-e", code], sid, payload, 6, 1024))
         assert result["control"] == "readable" and not result["secret"]
+        assert result["canSeeProgram"] and result["childDenied"], result
         for operation in ("read", "change", "create", "runtime", "network"):
             assert result[operation] in ("EPERM", "EACCES"), result
         assert (root / "control.txt").read_bytes() == b"readable"
@@ -116,3 +127,47 @@ def test_only_runtime_files_are_staged(tmp_path):
     assert not (tmp_path / "agent.js").exists()
     assert not (tmp_path / "package-lock.json").exists()
     assert not list(tmp_path.rglob("*.map"))
+
+
+def test_bad_child_policy_fails_before_resume():
+    with (
+        patch.object(box, "get_mitigation", return_value=True),
+        patch.object(box, "resume") as resume,
+    ):
+        with (
+            pytest.raises(OSError, match="Alt süreç"),
+            box.private_runtime() as (root, sid),
+        ):
+            box._run(root, [NODE, "--version"], sid, b"", 5, 64)
+        resume.assert_not_called()
+
+
+def test_access_check_rejects_broad_package_rights():
+    with (
+        patch.object(box, "_can_read", return_value=True),
+        patch.object(box, "resume") as resume,
+    ):
+        with (
+            pytest.raises(OSError, match="Paket erişim"),
+            box.private_runtime() as (root, sid),
+        ):
+            box._run(root, [NODE, "--version"], sid, b"", 5, 64)
+        resume.assert_not_called()
+
+
+def test_worker_refuses_readable_or_missing_control_file():
+    source = Path(__file__).resolve().parents[1] / "isolated"
+    if not (source / "node_modules").is_dir():
+        pytest.skip("QuickJS not installed")
+    with box.private_runtime() as (root, sid):
+        box._copy_runtime(source, root)
+        worker = root / "worker.cjs"
+        command = [NODE, "--preserve-symlinks", "--preserve-symlinks-main", str(worker)]
+        for path in (worker, root / "missing"):
+            message = {
+                "source": "function decide(){return -1}",
+                "input": {"offers": []},
+                "boundary": {"canary": str(path), "port": 9},
+            }
+            with pytest.raises(OSError, match="işlemi durdu"):
+                box._run(root, command, sid, json.dumps(message).encode(), 6, 3)

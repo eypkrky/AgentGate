@@ -5,9 +5,11 @@ profiles, loopback exemptions, or edits to the project's access controls.
 """
 
 import ctypes as ct
+import json
 import os
 import secrets
 import shutil
+import socket
 import stat
 import subprocess
 import threading
@@ -512,12 +514,22 @@ def _copy_runtime(source, folder):
                 copy(file)
 
 
-def run_worker(node, runtime, payload):
+def run_worker(node, runtime, message):
     node = Path(node).resolve(strict=True)
     if node.name.lower() != "node.exe":
         raise OSError("Node çalıştırıcısı doğrulanamadı.")
-    with private_runtime() as (folder, sid):
+    with (
+        private_runtime() as (folder, sid),
+        TemporaryDirectory(prefix="ag-boundary-") as private,
+        socket.socket() as listener,
+    ):
         _copy_runtime(runtime, folder)
+        canary = Path(private) / "boundary.txt"
+        canary.write_bytes(b"AgentGate boundary")
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        proof = {"canary": str(canary), "port": listener.getsockname()[1]}
+        payload = json.dumps({**message, "boundary": proof}).encode()
         # Avoid Node realpath scans of inaccessible ancestors. The staged tree
         # contains no links and is read-only to this one package identity.
         command = [
