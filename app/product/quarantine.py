@@ -121,6 +121,59 @@ class Quarantine:
             raise SourceError("QUARANTINE_FAILED") from None
         return {"text": f"{name} karantinaya taşındı.", "bytes": len(proposal.payload)}
 
+    def checked_source(self, item):
+        if item.scope != self.scope or item.state not in ("HELD", "MOVING"):
+            raise SourceError("QUARANTINE_UNSAFE")
+        try:
+            file = self.location(item.name, item.id)
+            saved = snapshot(file)
+        except FileNotFoundError:
+            raise SourceError("QUARANTINE_MISSING") from None
+        except (OSError, SourceError):
+            raise SourceError("QUARANTINE_UNSAFE") from None
+        if (
+            len(saved.raw) != item.size
+            or hashlib.sha256(saved.raw).hexdigest() != item.digest
+        ):
+            raise SourceError("QUARANTINE_MODIFIED")
+        return file
+
+    def inspect(self, item):
+        try:
+            self.checked_source(item)
+            self.path(item.name).lstat()
+        except FileNotFoundError:
+            return "AVAILABLE"
+        except SourceError as error:
+            return str(error)
+        except OSError:
+            return "QUARANTINE_UNSAFE"
+        return "FILE_EXISTS"
+
+    def restore(self, item):
+        destination = self.path(item.name)
+        source = self.checked_source(item)
+        # Never use replace here. Both branches refuse an occupied destination,
+        # including an entry created after an administrator opened the panel.
+        try:
+            if os.name == "nt":
+                os.rename(source, destination)
+            else:
+                os.link(source, destination, follow_symlinks=False)
+        except FileExistsError:
+            raise SourceError("FILE_EXISTS") from None
+        except OSError:
+            raise SourceError("RESTORE_FAILED") from None
+        if os.name != "nt":
+            try:
+                if not os.path.samestat(source.lstat(), destination.lstat()):
+                    raise SourceError("RESTORE_CHECK")
+                source.unlink()
+            except OSError:
+                raise SourceError("RESTORE_CHECK") from None
+        with suppress(OSError):
+            source.parent.rmdir()
+
 
 @dataclass(frozen=True, kw_only=True)
 class DeleteTool(Tool):

@@ -28,7 +28,7 @@ const mark = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3L35 9V20
 const brand = '<div class="brand">'+mark+'AgentGate</div>'
 const pill = (code,label) => '<span class="pill '+esc(code)+'">'+esc(label||status[code]||code)+'</span>'
 const button = (action,label,id="",cls="ghost") => '<button type="button" class="'+cls+'" data-act="'+action+'" data-id="'+esc(id)+'">'+esc(label)+'</button>'
-Object.assign(status,{FILE_QUARANTINED:"Dosya karantinaya taşındı"})
+Object.assign(status,{FILE_QUARANTINED:"Dosya karantinaya taşındı",FILE_RESTORED:"Dosya geri yüklendi",RESTORE_BLOCKED:"Geri yükleme durduruldu"})
 Object.assign(messages,{
  FILE_DELETE:"Dosyanın karantinaya taşınması için ayrı onay gerekiyor.",
  QUARANTINE_FAILED:"Dosya karantinaya taşınamadı. Çalışma alanını kontrol edin.",
@@ -201,7 +201,7 @@ function health(){
     block("Hata nedenleri",table(["Neden","Adet"],Object.entries(o.errors).map(([code,n])=>[esc(messages[code]||code),n])))
 }
 const pages = {tools:["Araç yetkileri",toolPanel],merchant:["Mağaza",merchant],metrics:["Analiz",()=>'<div id="liveActivity">'+metrics()+'</div>'],alerts:["Bildirimler",()=>'<div id="liveFeed">'+alertsPage()+'</div>'],reports:["Raporlar",reportsPage],health:["Sistem sağlığı",health],home:["Genel bakış",home],inbox:["Onay kutusu",()=>block("Açık talepler",jobs(state.pending))],
-  history:["İşlemler",history],team:["Kullanıcılar",team],agents:["Ajanlar",agents],assign:["Atamalar",assignments],
+  quarantine:["Karantina",quarantinePanel],history:["İşlemler",history],team:["Kullanıcılar",team],agents:["Ajanlar",agents],assign:["Atamalar",assignments],
   policies:["Politikalar",policies],source:["Bağlantı",source],audit:["Denetim",audit]}
 const routes={admin:["home","history","team","agents","assign","policies","source","health","audit"],
   support:["home","history","agents"],reviewer:["home","inbox","history","audit"],auditor:["home","history","audit"]}
@@ -212,6 +212,7 @@ function render(){
   if(state.tools?.length||state.grants?.length)links.splice(1,0,"tools")
   if(state.source==="Kapalı"&&links.includes("assign"))links.splice(links.indexOf("assign"),1)
   if(role!=="support")links.splice(2,0,"metrics","alerts","reports")
+  if(state.quarantine_enabled)links.splice(2,0,"quarantine")
   if(!links.includes(view))view=role==="reviewer"?"inbox":"home"
   $("shell").innerHTML='<div class="layout"><a class="skip" href="#main">İçeriğe geç</a><aside>'+brand+'<nav aria-label="Ana menü">'+links.map(id=>button("go",pages[id][0],id,id===view?"current":"navBtn")).join("")+
     '</nav><div class="profile"><strong>'+esc(state.user.name)+'</strong><small>'+roles[role]+'</small>'+button("logout","Çıkış yap")+'</div></aside><main id="main" tabindex="-1">'+
@@ -219,7 +220,12 @@ function render(){
     (state.paused?'<p class="alert">İşletme erişimi durduruldu.</p>':state.source==="Kapalı"&&!state.tools?.length&&state.user.role==="admin"?'<p class="alert">Veri kaynağı henüz bağlı değil.</p>':"")+
     (view==="home"?'<small>Son 24 saat · Açık talepler güncel</small>':"")+pages[view][1]()+'</main></div>'
   badge()
-  document.querySelector("nav .current")?.setAttribute("aria-current","page")
+  const selected=document.querySelector("nav .current")
+  selected?.setAttribute("aria-current","page")
+  if(selected&&selected.parentElement.scrollWidth>selected.parentElement.clientWidth){
+    const nav=selected.parentElement
+    nav.scrollLeft=selected.offsetLeft-nav.offsetLeft-(nav.clientWidth-selected.offsetWidth)/2
+  }
 }
 async function refresh(){
   state=await api("state?offset="+offset+(view==="history"?filters:""))
@@ -230,6 +236,7 @@ async function refresh(){
     if(view==="reports")state.reports=await api("insights/reports")
   }
   if(view==="health" && state.user.role==="admin")state.operations=await api("operations")
+  if(view==="quarantine"&&state.quarantine_enabled)state.quarantine=await api("quarantine?offset="+offset)
   render()
 }
 async function showResult(job){
@@ -300,6 +307,7 @@ function describe(job){
 let filters=""
 let draft=null, viewing=null
 async function act(action,id){
+  if(action.startsWith("quarantine"))return quarantineAction(action,id)
   if(action.startsWith("grant"))return toolAction(action,id)
   if(action.startsWith("shop"))return shopAction(action,id)
   if(action==="seen"){await api("insights/ack",{cursor:+id});return refresh()}

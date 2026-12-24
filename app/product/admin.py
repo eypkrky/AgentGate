@@ -13,7 +13,9 @@ from .auth import Body, admin, human, session
 from .behavior import control
 from .gateway import summary
 from .planner import choices
+from .quarantine import DeleteTool
 from .shop import SHOP, Purchase
+from .source import SourceError
 from .store import (
     Assignment,
     Event,
@@ -22,6 +24,7 @@ from .store import (
     Job,
     Login,
     Policy,
+    QuarantineItem,
     User,
     Worker,
     audit,
@@ -237,6 +240,128 @@ def revoke_grant(grant_id: str, actor=Depends(admin), db=Depends(session)):
     return {"active": False}
 
 
+def quarantine_storage(request):
+    tool = request.app.state.registry.tools.get("files.delete")
+    if not isinstance(tool, DeleteTool):
+        raise HTTPException(404, "Karantina bu çalışma alanında açık değil.")
+    return tool.storage
+
+
+@router.get("/quarantine")
+def quarantine_list(
+    request: Request,
+    offset: int = Query(0, ge=0),
+    actor=Depends(admin),
+    db=Depends(session),
+):
+    storage = quarantine_storage(request)
+    entries = (
+        db.query(QuarantineItem)
+        .filter(
+            QuarantineItem.scope == storage.scope,
+            QuarantineItem.state.in_(("HELD", "MOVING", "CHECK")),
+        )
+        .order_by(QuarantineItem.created.desc(), QuarantineItem.id.desc())
+    )
+    total = entries.count()
+    page_size = 20
+    offset = min(offset, max(0, (total - 1) // page_size * page_size))
+    items = []
+    for item in entries.offset(offset).limit(page_size):
+        # An interrupted move can be recovered only when its reserved copy verifies.
+        status = storage.inspect(item) if item.state != "CHECK" else "RESTORE_CHECK"
+        items.append(
+            {
+                "id": item.id,
+                "job": item.job,
+                "name": item.name,
+                "size": item.size,
+                "created": item.created,
+                "status": status,
+                "interrupted": item.state == "MOVING",
+            }
+        )
+    return {"items": items, "offset": offset, "total": total, "page_size": page_size}
+
+
+RESTORE_ERRORS = {
+    "FILE_EXISTS": "Bu ad kullanılıyor. Mevcut dosyayı koruyarak başka bir adla saklayın.",
+    "QUARANTINE_MODIFIED": "Karantina kopyası değişmiş. Geri yükleme engellendi.",
+    "QUARANTINE_UNSAFE": "Karantina kopyası doğrulanamadı.",
+    "QUARANTINE_MISSING": "Karantina kaydı diskte bulunamadı.",
+    "RESTORE_FAILED": "Geri yüklenemedi. Dosya alanını kontrol edin.",
+    "RESTORE_CHECK": "Hedefi ve karantina klasörünü kontrol edin. İşlemi tekrarlamayın.",
+}
+
+
+def close_file_grants(db, actor, config, name):
+    import os
+
+    match = (
+        func.lower(Grant.resource) == name.lower()
+        if os.name == "nt"
+        else Grant.resource == name
+    )
+    grants = (
+        db.query(Grant)
+        .filter(
+            Grant.store == config.store,
+            Grant.active.is_(True),
+            Grant.tool.in_(
+                ("files.read", "files.create", "files.update", "files.delete")
+            ),
+            match,
+        )
+        .all()
+    )
+    for grant in grants:
+        grant.active = False
+        db.query(Login).filter_by(grant_id=grant.id).delete()
+        cancel(db, actor, "GRANT_REVOKED", Job.assignment == grant.id)
+        audit(db, actor.user, "GRANT_REVOKED", grant.id, reason="FILE_RESTORED")
+    return len(grants)
+
+
+@router.post("/quarantine/{item_id}/restore")
+def restore_file(
+    item_id: str,
+    request: Request,
+    data: Body | None = None,
+    actor=Depends(admin),
+    db=Depends(session),
+):
+    config = lock(db)
+    storage = quarantine_storage(request)
+    item = db.get(QuarantineItem, item_id)
+    if not item or item.scope != storage.scope:
+        raise HTTPException(404, "Karantina kaydı bulunamadı.")
+    if item.state not in ("HELD", "MOVING"):
+        raise HTTPException(409, "Bu kayıt geri yüklemeye açık değil.")
+    try:
+        storage.restore(item)
+    except SourceError as error:
+        code = str(error)
+        if code == "RESTORE_CHECK":
+            item.state = "CHECK"
+            close_file_grants(db, actor, config, item.name)
+        audit(db, actor.user, "RESTORE_BLOCKED", item.job, item=item.id, code=code)
+        db.commit()
+        raise HTTPException(
+            409, RESTORE_ERRORS.get(code, "Dosya doğrulanamadı.")
+        ) from None
+    revoked = close_file_grants(db, actor, config, item.name)
+    item.state = "RESTORED"
+    item.restored = now()
+    audit(db, actor.user, "FILE_RESTORED", item.job, item=item.id, revoked=revoked)
+    db.commit()
+    return {
+        "id": item.id,
+        "name": item.name,
+        "restored": item.restored,
+        "revoked": revoked,
+    }
+
+
 @router.post("/assignments")
 def assign(data: AssignmentInput, actor=Depends(admin), db=Depends(session)):
     config = lock(db)
@@ -367,6 +492,9 @@ def state(
         registry = request.app.state.registry
         if actor.role == "admin":
             data["folder_name"] = getattr(request.app.state, "folder_name", None)
+            data["quarantine_enabled"] = isinstance(
+                registry.tools.get("files.delete"), DeleteTool
+            )
         data["tools"] = [
             {
                 "name": t.name,

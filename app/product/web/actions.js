@@ -29,7 +29,8 @@ function toolPanel(){
    button("grantInfo","Ayrıntı",g.id)+(admin?button("grantRemove","Geri al",g.id,"danger"):
     agent&&tool?button("grantRun",g.review?"Onay iste":"Çalıştır",g.id,""):"")]
  })
- return note+'<div class="toolCatalog">'+cards+'</div>'+folder+
+ const archive=state.quarantine_enabled?'<div class="row">'+folder+button("go","Karantinayı aç","quarantine")+'</div>':folder
+ return note+'<div class="toolCatalog">'+cards+'</div>'+archive+
   block("Etkin yetkiler",rows.length?table(["Ajan","Araç ve kaynak","Denetim","Bitiş","İşlem"],rows):
     empty(admin?"Bir araç seçip ilk yetkiyi verin.":"Henüz size atanmış bir araç yetkisi yok."),
     "Yalnızca AgentGate üzerinden gönderilen işlemler denetlenir. Kayıtlı olmayan araçlar engellenir.")
@@ -140,4 +141,52 @@ async function saveGrant(data){
  $("detail").close()
  await refresh()
  toast("Araç yetkisi kaydedildi.")
+}
+
+const quarantineLabels={
+ AVAILABLE:["SUCCESS","Doğrulandı","Dosya özgün adıyla çalışma alanına geri taşınacak."],
+ FILE_EXISTS:["APPROVAL","Ad kullanımda","Çalışma alanında bu ad kullanılıyor. Oradaki dosyayı başka bir adla saklayın ve listeyi yenileyin."],
+ QUARANTINE_MODIFIED:["BLOCK","İçerik değişti","Dosya kayıtla eşleşmiyor. Geri yükleme engellendi."],
+ QUARANTINE_MISSING:["BLOCK","Kopya eksik","Karantina klasörünü ve dosya yedeğini kontrol edin."],
+ QUARANTINE_UNSAFE:["BLOCK","Doğrulanamadı","Karantina kopyası doğrulanamadığı için geri yükleme engellendi."],
+ RESTORE_CHECK:["BLOCK","Kontrol gerekli","Hedefi ve karantina klasörünü kontrol edin. İşlemi tekrarlamayın."]
+}
+
+function quarantinePanel(){
+ const q=state.quarantine
+ const list=q.items.map(item=>{
+  const [kind,label]=quarantineLabels[item.status]||quarantineLabels.QUARANTINE_UNSAFE
+  return '<article class="heldFile"><div><strong>'+esc(item.name)+'</strong><small>'+
+   item.size.toLocaleString("tr-TR")+' bayt · '+fmt(item.created)+' · '+esc(item.id.slice(0,8))+
+   (item.interrupted?" · Kesinti kaydı":"")+'</small></div>'+pill(kind,label)+
+   button("quarantineInfo",item.status==="AVAILABLE"?"Geri yükle":"Ayrıntı",item.id,"ghost")+'</article>'
+ }).join("")
+ const pages=q.total>q.page_size?'<div class="row">'+
+  (q.offset?button("quarantinePage","Önceki",q.offset-q.page_size):"")+
+  '<small>'+(q.offset+1)+'–'+(q.offset+q.items.length)+' / '+q.total+'</small>'+
+  (q.offset+q.items.length<q.total?button("quarantinePage","Sonraki",q.offset+q.page_size):"")+'</div>':""
+ return block("Kaldırılan dosyalar · "+q.total,(list||empty("Karantinada dosya yok."))+pages,
+  "Her kopya ayrı saklanır. Geri yükleme öncesinde dosya içeriği doğrulanır. Aynı adlı dosyanın üzerine yazılmaz.")+
+  '<p class="archiveNote">Yalnızca yöneticiler geri yükleyebilir. İşlem tamamlandığında o dosya adına bağlı eski araç yetkileri kapatılır.</p>'
+}
+
+async function quarantineAction(action,id){
+ if(action==="quarantinePage"){offset=Number(id);return refresh()}
+ const item=state.quarantine.items.find(x=>x.id===id)
+ if(!item)throw Error("Kayıt bulunamadı. Listeyi yenileyin.")
+ const available=item.status==="AVAILABLE"
+ if(action==="quarantineInfo"){
+  const [,label,note]=quarantineLabels[item.status]||quarantineLabels.QUARANTINE_UNSAFE
+  return dialog(available?"Dosyayı geri yükle":label,
+   '<p class="toolRef"><strong>'+esc(item.name)+'</strong></p><p>'+item.size.toLocaleString("tr-TR")+
+   ' bayt · '+fmt(item.created)+'</p><small class="toolRef">Kayıt · '+esc(item.id)+'</small><p>'+esc(note)+'</p>'+
+   (available?'<div class="quarantineNotice">Bu dosya adına verilen ajan yetkileri kapatılacak ve açık istekler iptal edilecek. Gerekirse yeniden yetki verebilirsiniz.</div>'+
+    button("quarantineRestore","Geri yüklemeyi onayla",id,""):""))
+ }
+ if(action==="quarantineRestore"&&available){
+  const result=await api("quarantine/"+id+"/restore",{})
+  $("detail").close()
+  await refresh()
+  toast(result.name+" geri yüklendi. Kapatılan yetki sayısı "+result.revoked+".")
+ }
 }

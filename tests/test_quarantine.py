@@ -196,3 +196,143 @@ def test_delegated_delete_needs_the_matching_token(removal):
     assert execute(e, job, client=other).status_code == 404
     assert execute(e, job, client=client).status_code == 200
     assert not e.file.exists() and held(e, job).read_bytes() == ORIGINAL
+
+
+def remove_once(e):
+    job = approved(e)
+    assert execute(e, job).status_code == 200
+    return job, item_for(e, job)
+
+
+def restore(client, item, **body):
+    return client.post("/v1/quarantine/" + item.id + "/restore", json=body)
+
+
+def inventory(e):
+    response = e.admin.get("/v1/quarantine")
+    assert response.status_code == 200, response.text
+    return response.json()["items"]
+
+
+def test_only_admin_restores_the_original_without_reactivating_access(removal):
+    e = removal
+    secret = e.admin.post("/v1/agents/" + e.agent + "/rotate").json()["key"]
+    read = grant(e)
+    delegated_reader = delegated(e, secret, read)
+    untouched = grant(e, resource="other.txt")
+    job, item = remove_once(e)
+    draft = grant(e, "files.create", e.file.name)
+    waiting = call(e, "files.create", draft, arguments={"text": "another file"}).json()[
+        "id"
+    ]
+    for client in (e.staff, e.lead, delegated_reader):
+        assert client.get("/v1/quarantine").status_code == 403
+        assert restore(client, item).status_code == 403
+    assert restore(e.admin, item, name="elsewhere.txt").status_code == 422
+    assert not e.file.exists()
+    records = inventory(e)
+    assert len(records) == 1 and records[0]["status"] == "AVAILABLE"
+    assert records[0]["id"] == item.id and records[0]["size"] == len(ORIGINAL)
+    assert item.digest not in str(records) and "Private original" not in str(records)
+    response = restore(e.admin, item)
+    assert response.status_code == 200, response.text
+    assert response.json()["revoked"] == 3
+    assert e.file.read_bytes() == ORIGINAL and not held(e, job).exists()
+    assert restore(e.admin, item).status_code == 409 and inventory(e) == []
+    assert item_for(e, job).state == "RESTORED"
+    assert e.staff.get("/v1/requests/" + waiting).json()["stage"] == "CANCELLED"
+    assert call(e, "files.read", read, client=delegated_reader).status_code == 401
+    assert call(e, "files.read", read).status_code == 403
+    assert request_removal(e).status_code == 403
+    assert [g["id"] for g in e.staff.get("/v1/state").json()["grants"]] == [untouched]
+    assert call(e, "files.read", grant(e)).status_code == 200
+    with e.sessions() as db:
+        assert db.query(Event).filter_by(ref=job, kind="FILE_RESTORED").count() == 1
+
+
+def test_restore_conflict_does_not_modify_new_file_or_revoke_grant(removal):
+    e = removal
+    job, item = remove_once(e)
+    e.file.write_bytes(b"new version")
+    assert inventory(e)[0]["status"] == "FILE_EXISTS"
+    assert restore(e.admin, item).status_code == 409
+    assert e.file.read_bytes() == b"new version"
+    assert held(e, job).read_bytes() == ORIGINAL
+    assert item_for(e, job).state == "HELD"
+    assert len(e.staff.get("/v1/state").json()["grants"]) == 1
+    new_job, other = remove_once(e)
+    assert len(inventory(e)) == 2
+    assert restore(e.admin, item).status_code == 200
+    assert e.file.read_bytes() == ORIGINAL
+    assert restore(e.admin, other).status_code == 409
+    assert held(e, new_job).read_bytes() == b"new version"
+
+
+def test_restore_refuses_tampered_missing_or_linked_copy(removal):
+    e = removal
+    job, item = remove_once(e)
+    source = held(e, job)
+    source.write_bytes(b"X" * len(ORIGINAL))
+    assert inventory(e)[0]["status"] == "QUARANTINE_MODIFIED"
+    assert restore(e.admin, item).status_code == 409
+    assert not e.file.exists() and source.read_bytes() == b"X" * len(ORIGINAL)
+    source.write_bytes(ORIGINAL)
+    elsewhere = e.folder.parent / "external.txt"
+    os.link(source, elsewhere)
+    assert inventory(e)[0]["status"] == "QUARANTINE_UNSAFE"
+    assert restore(e.admin, item).status_code == 409
+    assert not e.file.exists() and source.samefile(elsewhere)
+    source.unlink()
+    assert restore(e.admin, item).status_code == 409
+    assert not e.file.exists() and elsewhere.read_bytes() == ORIGINAL
+    with e.sessions() as db:
+        assert db.query(Event).filter_by(ref=job, kind="RESTORE_BLOCKED").count() == 3
+
+
+def test_restore_survives_restart_and_retention_but_never_crosses_workspaces(removal):
+    from app.product.manage import maintain
+
+    e = removal
+    job, item = remove_once(e)
+    with e.sessions() as db:
+        db.get(Job, job).created = now() - 100 * 86400
+        db.commit()
+        maintain(db)
+        db.commit()
+        assert db.get(Job, job) is None
+    e.app.state.registry = Registry([delete_tool(e.folder.parent / "other")])
+    assert inventory(e) == [] and restore(e.admin, item).status_code == 404
+    e.app.state.registry = Registry([delete_tool(e.folder)])
+    assert inventory(e)[0]["status"] == "AVAILABLE"
+    assert restore(e.admin, item).status_code == 200
+    assert e.file.read_bytes() == ORIGINAL
+
+
+def test_failed_restore_is_retryable_and_only_one_attempt_can_win(removal):
+    e = removal
+    job, item = remove_once(e)
+    op = "os.rename" if os.name == "nt" else "os.link"
+    with patch("app.product.quarantine." + op, side_effect=OSError("private detail")):
+        blocked = restore(e.admin, item)
+    assert blocked.status_code == 409 and "private detail" not in blocked.text
+    assert held(e, job).read_bytes() == ORIGINAL and not e.file.exists()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: restore(e.admin, item), range(2)))
+    assert sorted(r.status_code for r in results) == [200, 409]
+    assert e.file.read_bytes() == ORIGINAL
+    assert not held(e, job).exists()
+
+
+def test_interrupted_move_retains_verifiable_recovery_record(removal):
+    e = removal
+    job = approved(e)
+    with patch(
+        "app.product.quarantine.Removal.finish", side_effect=RuntimeError("interrupt")
+    ):
+        with pytest.raises(RuntimeError):
+            execute(e, job)
+    item = item_for(e, job)
+    assert item.state == "MOVING" and held(e, job).read_bytes() == ORIGINAL
+    assert inventory(e)[0]["interrupted"]
+    assert restore(e.admin, item).status_code == 200
+    assert e.file.read_bytes() == ORIGINAL
