@@ -27,7 +27,7 @@ class BoundAction:
         if (
             not ID.fullmatch(agent)
             or not ID.fullmatch(assignment)
-            or tool not in {"files.read", "process.run", *WRITES}
+            or tool not in {"files.read", "files.delete", "process.run", *WRITES}
         ):
             raise ValueError("Geçersiz araç veya kimlik.")
         self.client = client
@@ -105,6 +105,8 @@ def create_server(action):
 
     def definition(name, description):
         schema = {"type": "object", "properties": {}, "additionalProperties": False}
+        if action.body["tool"] == "files.delete" and name == "request_action":
+            description = "Request independent approval to move the assigned file to quarantine. Use only for an explicit removal request. Only an administrator can restore it."
         if action.write and name == "request_action":
             schema.update(
                 properties={

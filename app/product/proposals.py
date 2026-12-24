@@ -25,6 +25,12 @@ class Proposal:
             "bytes": len(self.payload),
         }
 
+    def reserve(self, db, job):
+        """Optionally record recovery metadata before committing RUNNING."""
+
+    def finish(self, db, job, success):
+        """Finalize any reserved recovery record together with the job."""
+
 
 class Proposals:
     """Read only through the job's authorization checks. No disk or database copies."""

@@ -110,6 +110,22 @@ class Grant(Base):
     active = Column(Boolean, nullable=False, default=True)
 
 
+class QuarantineItem(Base):
+    """Retain the recovery record independently of ordinary job retention."""
+
+    __tablename__ = "quarantine_items"
+    __table_args__ = (Index("quarantine_scope_state", "scope", "state", "created"),)
+    id = Column(String(32), primary_key=True)
+    job = Column(String(32), nullable=False, unique=True)
+    scope = Column(String(64), nullable=False)
+    name = Column(String(80), nullable=False)
+    size = Column(Integer, nullable=False)
+    digest = Column(String(64), nullable=False)
+    created = Column(Integer, nullable=False, default=now)
+    state = Column(String(16), nullable=False)
+    restored = Column(Integer)
+
+
 class Job(Base):
     __tablename__ = "jobs"
     __table_args__ = (

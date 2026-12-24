@@ -338,6 +338,8 @@ def command_tool():
 
 
 def local_tools(directory):
+    from .quarantine import delete_tool
+
     fresh = not directory.exists()
     reader = text_reader(directory)
     if fresh:
@@ -345,4 +347,10 @@ def local_tools(directory):
             sample.write(
                 "AgentGate deneme dosyası. Bu metni okumak için bir araç yetkisi verildi."
             )
-    return reader, text_creator(directory), text_updater(directory), command_tool()
+    return (
+        reader,
+        text_creator(directory),
+        text_updater(directory),
+        delete_tool(directory),
+        command_tool(),
+    )

@@ -187,6 +187,12 @@ def deliver(db, request, response, job_id, expected):
         if control(features, db.get(Policy, job.policy)).action == "BLOCK":
             finalize(db, job, "CANCELLED", "QUOTA_CHANGED")
             raise HTTPException(409, "Güncel kota işleme izin vermiyor.")
+    if action.tool.prepare:
+        proposal = request.app.state.proposals.get(job)
+        if not proposal or job.review != "APPROVED":
+            finalize(db, job, "CANCELLED", "PROPOSAL_LOST")
+            raise HTTPException(409, "Talep artık geçerli değil.")
+        proposal.reserve(db, job)
     job.stage = "RUNNING"
     audit(db, job.user, "SOURCE_STARTED", job_id)
     db.commit()
@@ -207,6 +213,7 @@ def execute_write(db, request, response, job_id):
     try:
         result = action.execute(proposal)
     except SourceError as error:
+        proposal.finish(db, job, False)
         finalize(db, job, "FAILED", str(error))
         response.status_code = (
             409 if str(error) in ("FILE_EXISTS", "FILE_CHANGED") else 503
@@ -216,6 +223,7 @@ def execute_write(db, request, response, job_id):
         finalize(db, job, "UNKNOWN", "WRITE_UNKNOWN")
         response.status_code = 503
         return summary(job)
+    proposal.finish(db, job, True)
     finalize(
         db, job, "SUCCESS", job.code, round((time.perf_counter() - started) * 1000, 2)
     )

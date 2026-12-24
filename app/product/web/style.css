@@ -123,4 +123,6 @@ dialog:has(.proposalCompare){max-width:min(850px,95vw)}
 .proposalCompare pre{min-height:110px}
 .proposal mark{color:var(--accent);background:var(--shade)}
 .proposalCompare .proposal:first-child mark{color:var(--bad);background:var(--badbg)}
+.quarantineNotice{background:var(--warnbg);color:var(--warn);padding:16px;border:1px solid var(--warn);border-radius:12px;margin:16px 0;overflow-wrap:anywhere}
+.quarantineNotice p,.quarantineNotice small{color:inherit}
 @media(max-width:680px){.proposalCompare{grid-template-columns:minmax(0,1fr);gap:0}.proposalCompare pre{min-height:60px}}

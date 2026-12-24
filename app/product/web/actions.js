@@ -49,6 +49,7 @@ async function toolAction(action,id){
     (tool.name.startsWith("files.")?"<small>Tek bir dosya adı girin. İngilizce harf, rakam, alt çizgi ve tire kullanın. Uzantı .txt veya .md, boyut en fazla 64 KiB.</small>":"")+
     (tool.name==="files.create"?"<p>Yeni bir ad seçin. Bu yetki mevcut dosyanın üzerine yazamaz.</p>":"")+
     (tool.name==="files.update"?"<p>Yalnızca mevcut dosyanın tamamını değiştirir. Onay sorumlusu eski ve yeni metni görebilir. Ajan için okuma yetkisi ayrıdır.</p>":"")+
+    (tool.name==="files.delete"?"<p>Her taşıma için ayrı onay gerekir. Dosya çalışma alanından kaldırılır ve karantinada saklanır. Yalnızca yönetici geri yükleyebilir.</p>":"")+
     (tool.name==="process.run"?"<small>python.version Python sürümünü, python.platform işletim sistemi türünü gösterir. Ek parametre kabul edilmez.</small>":"")+
     field("Süre (saat)",entry("hours","","number",'value="1" min="1" max="168"'))+review,"Yetkiyi kaydet"))
  }
@@ -73,7 +74,9 @@ async function toolAction(action,id){
   return toast("Yetki geri alındı.")
  }
  if(action==="grantRun"){
-  if(state.tools.find(t=>t.name===g.tool)?.write)return writeForm(g)
+  if(g.tool==="files.delete"){
+   if(!confirm(g.resource+" dosyasını karantinaya taşımak için onay istensin mi?"))return
+  }else if(state.tools.find(t=>t.name===g.tool)?.write)return writeForm(g)
   const job=await api("requests",{agent:g.agent,assignment:g.id,tool:g.tool},{"Idempotency-Key":crypto.randomUUID()})
   return showResult(job)
  }
@@ -108,6 +111,9 @@ async function submitWrite(formEl,data){
 }
 
 function proposalView(p){
+ if(p.kind==="quarantine")return '<div class="quarantineNotice"><strong>Dosya çalışma alanından kaldırılacak</strong>'+
+  '<p>'+p.bytes.toLocaleString("tr-TR")+' bayt · Son değişiklik '+fmt(p.modified)+'</p>'+
+  '<small>İçerik karantinada saklanır. Yalnızca yönetici geri yükleyebilir. Dosya değişirse yeni onay gerekir.</small></div>'
  const lines=text=>text.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g)||[]
  const old=lines(p.before??""),next=lines(p.text)
  let head=0,tail=0

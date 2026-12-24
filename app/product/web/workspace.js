@@ -28,7 +28,11 @@ const mark = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3L35 9V20
 const brand = '<div class="brand">'+mark+'AgentGate</div>'
 const pill = (code,label) => '<span class="pill '+esc(code)+'">'+esc(label||status[code]||code)+'</span>'
 const button = (action,label,id="",cls="ghost") => '<button type="button" class="'+cls+'" data-act="'+action+'" data-id="'+esc(id)+'">'+esc(label)+'</button>'
+Object.assign(status,{FILE_QUARANTINED:"Dosya karantinaya taşındı"})
 Object.assign(messages,{
+ FILE_DELETE:"Dosyanın karantinaya taşınması için ayrı onay gerekiyor.",
+ QUARANTINE_FAILED:"Dosya karantinaya taşınamadı. Çalışma alanını kontrol edin.",
+ QUARANTINE_UNSAFE:"Karantina klasörü doğrulanamadı.",
  FILE_CREATE:"Yeni dosya için içerik onayı gerekiyor.",FILE_EXISTS:"Bu ad kullanılıyor. Mevcut dosya korunuyor.",
  FILE_UPDATE:"Dosya içeriğini değiştirmek için onay gerekiyor.",FILE_CHANGED:"Dosya değişti veya taşındı. Son sürümü kontrol edip yeniden isteyin.",
  FILE_UNCHANGED:"Önerilen içerik mevcut metinle aynı.",
@@ -238,7 +242,10 @@ async function showResult(job){
 }
 const secretView=(title,token,info)=>dialog(title,'<p>'+esc(info)+'</p><textarea aria-label="Tek seferlik kod" readonly rows="3">'+esc(token)+'</textarea><small>Kodu güvenli bir yerde saklayın. Kapatınca tekrar gösterilmez.</small>')
 function describe(job){
-  let html='<p>'+pill(job.decision)+" "+pill(job.stage)+'</p><p>'+esc(messages[job.code]||job.code)+'</p>'+
+  const removal=job.tool==="files.delete"
+  const note=removal&&job.stage==="READY"?"Taşıma onaylandı. Dosya çalıştırma anında yeniden kontrol edilecek.":
+    removal&&job.stage==="SUCCESS"?"Dosya karantinaya taşındı.":messages[job.code]||job.code
+  let html='<p>'+pill(job.decision)+" "+pill(job.stage)+'</p><p>'+esc(note)+'</p>'+
     '<p>İşlem <code>'+esc(job.id)+'</code></p><p>'+fmt(job.created)+' · Politika v'+job.policy+'</p>'
   const order=job.tool==="orders.get_status"
   const source=job.risk?.resource||state.grants?.find(g=>g.id===job.assignment)?.resource
@@ -269,9 +276,9 @@ function describe(job){
     }else if(job.stage==="WAITING" && state.user.role==="reviewer" && (!job.reviewer||job.reviewer===state.user.id)){
       const lost=job.risk?.write&&!job.proposal
       html+=(lost?empty("İçerik artık doğrulanamıyor. Talebi reddedin."):'<p>Onaylamadan önce işlemi, kaynağı ve çalışanın görevini kontrol edin.</p>'+
-        button("review","Doğruladım, onayla",job.id,""))+button("reject","Doğrulanamadı, reddet",job.id,"danger")
+        button("review",removal?"Taşımayı onayla":"Doğruladım, onayla",job.id,""))+button("reject","Doğrulanamadı, reddet",job.id,"danger")
     }else if(job.stage==="READY" && job.user===state.user.id){
-      html+=button("execute",order?"Güncel durumu getir":"Onaylanan işlemi çalıştır",job.id,"")
+      html+=button("execute",order?"Güncel durumu getir":removal?"Karantinaya taşı":"Onaylanan işlemi çalıştır",job.id,removal?"danger":"")
     }
   }
   if(job.user===state.user.id)html+='<p>Atama <code>'+esc(job.assignment)+'</code></p><p>Ajan <code>'+esc(job.agent)+'</code></p>'
