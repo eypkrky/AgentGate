@@ -199,6 +199,17 @@ class FirewallRule(Base):
     updated = Column(Integer, nullable=False, default=now)
 
 
+class FirewallRevision(Base):
+    __tablename__ = "firewall_revisions"
+    version = Column(Integer, primary_key=True)
+    created = Column(Integer, nullable=False, default=now)
+    actor = Column(String(32), nullable=False)
+    operation = Column(String(12), nullable=False)
+    source = Column(Integer)
+    total = Column(Integer, nullable=False)
+    rules = Column(JSON, nullable=False)
+
+
 class SessionTaint(Base):
     """Tracks untrusted data exposure and injection signals per active session."""
 

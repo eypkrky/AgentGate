@@ -76,14 +76,57 @@ function firewallPanel(){
   block("Özel güvenlik duvarı kuralları · "+rules.length,
    (rules.length?table(["Öncelik","Kural","Desen","Karar","DLP","Durum","İşlem"],ruleRows):empty("Henüz özel güvenlik duvarı kuralı eklenmedi.")),
    "Kurallar öncelik sırasına göre değerlendirilir.",
-   '<a href="/v1/firewall/export" download class="btnLink">JSON indir</a>'+(isAdmin?button("fwImportOpen","İçe aktar","","ghost"):""))+
+   '<a href="/v1/firewall/export" download class="btnLink">JSON indir</a>'+(isAdmin?button("fwHistory","Kural geçmişi")+button("fwImportOpen","İçe aktar","","ghost"):""))+
   simulator+
   block("Kirli oturumlar (Session Taint) · "+taints.length,
    taints.length?table(["Oturum","Kullanıcı","Seviye","Son kaynak","Sinyaller","Okuma","İşlem"],taintRows):empty("Şu an güvenilmeyen veriyle işaretlenmiş oturum yok."),
    "Güvenilmeyen veri okuyan oturumlarda yazma/komut işlemleri onaya, şüpheli yönlendirme tespit edilen oturumlarda ise engele yükseltilir.")
 }
 
+const revisionLabels={BASE:"Başlangıç",CREATE:"Yeni kural",TOGGLE:"Durum değişikliği",DELETE:"Silme",IMPORT:"İçe aktarma",RESTORE:"Geri alma"}
+
+function ruleSummary(rule){
+ if(!rule)return '<small>Yok</small>'
+ return '<strong>'+esc(rule.action)+'</strong> · '+(rule.enabled?"Etkin":"Kapalı")+
+  ' · Öncelik '+rule.priority+'<br><code>'+esc(rule.tool_pattern)+' / '+esc(rule.resource_pattern)+
+  '</code><br>DLP · '+esc(rule.dlp_mode)+'<br>'+(rule.tainted_only?"İşaretli oturumlar":"Her oturum")+
+  '<br>'+(rule.agent_id?'Ajan · '+esc(rule.agent_id):"Tüm ajanlar")
+}
+
 async function firewallAction(action,id){
+ if(action==="fwHistory"){
+  const history=await api("firewall/history"+(id?"?before="+encodeURIComponent(id):""))
+  const rows=history.items.map(r=>["v"+r.version,revisionLabels[r.operation]+(r.source?" · v"+r.source:""),
+   r.actor==="system"?"Sistem":person(r.actor),fmt(r.created),r.total,button("fwCompare","Karşılaştır",r.version)])
+  dialog("Kural geçmişi",'<div class="ruleHistory">'+table(["Sürüm","İşlem","Yapan","Zaman","Kural",""],rows)+
+   '<div class="row">'+(id?button("fwHistory","En yeni"):"")+(history.next?button("fwHistory","Daha eski",history.next):"")+'</div></div>')
+  $("detail").scrollTop=0
+  return
+ }
+ if(action==="fwCompare"){
+  const v=await api("firewall/history/"+id)
+  const changes=v.changes.map(c=>'<article><strong>'+esc(c.name)+'</strong> · '+
+   (c.before?(c.after?"Değişecek":"Kaldırılacak"):"Eklenecek")+
+   '<div class="ruleDiff"><div><small>Şimdi · v'+v.current+'</small>'+ruleSummary(c.before)+'</div>'+
+   '<div><small>Seçilen · v'+v.target+'</small>'+ruleSummary(c.after)+'</div></div></article>').join("")
+  dialog("Kural karşılaştırması",'<div class="ruleHistory">'+button("fwHistory","Geçmişe dön")+
+   (changes?'<p>'+v.changes.length+' kural değişecek. Sonuçta '+v.total+' özel kural olacak.</p>'+changes+
+    '<div class="quarantineNotice">'+(v.total===0?"Tüm özel kurallar kaldırılacak. ":"")+
+    'Etkilenen açık istekler iptal edilecek. Mevcut sürüm geçmişte kalacak.</div>'+
+    button("fwRestore","v"+v.target+" sürümüne dön",v.target+"/"+v.current,"danger"):
+    '<p>Güncel sürümle kural farkı yok.</p>')+'</div>')
+  $("detail").scrollTop=0
+  return
+ }
+ if(action==="fwRestore"){
+  const [target,current]=id.split("/")
+  if(!confirm("v"+target+" kuralları yeni bir sürüm olarak uygulansın mı?"))return
+  const result=await api("firewall/history/"+target+"/restore",{current:Number(current)})
+  fwResult=null
+  $("detail").close()
+  await refresh()
+  return toast("v"+result.version+" kaydedildi. İptal edilen istek sayısı "+result.cancelled+".")
+ }
  if(action==="fwImportOpen"){
   return dialog("Güvenlik duvarı kurallarını içe aktar",
    form("fwImportForm",

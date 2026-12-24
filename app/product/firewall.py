@@ -21,7 +21,8 @@ from .inspector import (
     taint_control,
     taint_summary,
 )
-from .store import FirewallRule, Job, SessionTaint, audit, lock, now, uid
+from .rule_history import ordered_rules, save_revision
+from .store import FirewallRule, SessionTaint, audit, lock, now, uid
 from .tools import Action
 
 router = APIRouter(prefix="/v1/firewall")
@@ -308,14 +309,6 @@ def _supervisor(request: Request, db=Depends(session)):
     return actor
 
 
-def ordered_rules(db):
-    return (
-        db.query(FirewallRule)
-        .order_by(FirewallRule.priority, FirewallRule.created, FirewallRule.id)
-        .all()
-    )
-
-
 def check_capacity(count):
     if count > MAX_RULES:
         raise HTTPException(422, f"Toplam kural sayısı {MAX_RULES} sınırını aşamaz.")
@@ -357,14 +350,7 @@ def create_rule(data: RuleInput, actor=Depends(admin), db=Depends(session)):
         updated=t,
     )
     db.add(rule)
-    # Invalidate pending work when a restrictive rule is introduced.
-    if data.enabled and data.action in ("APPROVAL", "BLOCK"):
-        for job in db.query(Job).filter(Job.stage.in_(("WAITING", "READY"))):
-            if _glob_match(data.tool_pattern, (job.risk or {}).get("tool", "")):
-                job.stage, job.code, job.updated = "CANCELLED", "POLICY_CHANGED", t
-                if job.review == "PENDING":
-                    job.review = "CANCELLED"
-                audit(db, actor.user, "CANCELLED", job.id, code="POLICY_CHANGED")
+    save_revision(db, actor.user, "CREATE")
     audit(db, actor.user, "FIREWALL_RULE_SAVED", rule.id, action=rule.action)
     db.commit()
     return rule_view(rule)
@@ -380,6 +366,7 @@ def toggle_rule(
         raise HTTPException(404, "Kural bulunamadı.")
     rule.enabled = data.enabled
     rule.updated = now()
+    save_revision(db, actor.user, "TOGGLE")
     audit(db, actor.user, "FIREWALL_RULE_SAVED", rule.id, enabled=rule.enabled)
     db.commit()
     return rule_view(rule)
@@ -391,6 +378,7 @@ def _delete_rule(db, rule_id: str, actor):
     if not rule:
         raise HTTPException(404, "Kural bulunamadı.")
     db.delete(rule)
+    save_revision(db, actor.user, "DELETE")
     audit(db, actor.user, "FIREWALL_RULE_DELETED", rule_id)
     db.commit()
     return {"deleted": True, "id": rule_id}
@@ -455,7 +443,6 @@ def import_rules(data: RuleBundleInput, actor=Depends(admin), db=Depends(session
     else:
         existing = {r.name: r for r in db.query(FirewallRule).all()}
     check_capacity(len(seen.union(existing)))
-    imported_restrictive: list[str] = []
     for item in data.rules:
         rule = existing.get(item.name)
         if rule is None:
@@ -484,16 +471,7 @@ def import_rules(data: RuleBundleInput, actor=Depends(admin), db=Depends(session
             rule.action = item.action
             rule.dlp_mode = item.dlp_mode
             rule.updated = t
-        if item.enabled and item.action in ("APPROVAL", "BLOCK"):
-            imported_restrictive.append(item.tool_pattern)
-    if imported_restrictive:
-        for job in db.query(Job).filter(Job.stage.in_(("WAITING", "READY"))):
-            jtool = (job.risk or {}).get("tool", "")
-            if any(_glob_match(pat, jtool) for pat in imported_restrictive):
-                job.stage, job.code, job.updated = "CANCELLED", "POLICY_CHANGED", t
-                if job.review == "PENDING":
-                    job.review = "CANCELLED"
-                audit(db, actor.user, "CANCELLED", job.id, code="POLICY_CHANGED")
+    save_revision(db, actor.user, "IMPORT")
     audit(
         db,
         actor.user,

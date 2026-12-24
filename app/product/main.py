@@ -19,6 +19,7 @@ from . import (
     insights,
     operations,
     planner,
+    rule_history,
     version_api,
 )
 from .mcp_proxy import load_configured_upstreams
@@ -140,7 +141,16 @@ def create_app(sessions=None, source=None, plan=None, *, tools=()):
             ready = db.get(Installation, 1) is not None
         return JSONResponse({"database": ready}, status_code=200 if ready else 503)
 
-    for module in (auth, gateway, admin, firewall, operations, insights, version_api):
+    for module in (
+        auth,
+        gateway,
+        admin,
+        firewall,
+        rule_history,
+        operations,
+        insights,
+        version_api,
+    ):
         app.include_router(module.router)
     app.mount("/", StaticFiles(directory=Path(__file__).parent / "web", html=True))
     return app
