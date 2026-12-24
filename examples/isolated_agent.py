@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import time
+from functools import partial
 from pathlib import Path
 
 from .agent_host import ROOT, available, call, choose, connect_agent
@@ -68,6 +69,11 @@ def guest_decision(script, task, intent, offers):
 
 
 def plan(task, descriptions, script=DEFAULT_AGENT):
+    return checked_plan(task, descriptions, partial(guest_decision, script))
+
+
+def checked_plan(task, descriptions, decide, *, restrict_target=False):
+    """Both runtimes return only an index. The host owns the actual grants."""
     if not task or len(task) > 2048 or not descriptions or len(descriptions) > 256:
         return None
     selected = choose(task, descriptions)
@@ -78,17 +84,26 @@ def plan(task, descriptions, script=DEFAULT_AGENT):
             raise IsolationError("Araç açıklaması tanınmadı.")
         offers.append({"tool": match[1], "resource": match[2]})
     intent = selected.split()[0] if selected else None
-    index = guest_decision(script, task, intent, offers)
+    if restrict_target:
+        # An external program cannot enumerate unrelated resources, even if
+        # the operator delegated multiple grants. Remap the index locally.
+        pairs = list(zip(descriptions, offers, strict=True))
+        target = next(
+            (offer["resource"] for name, offer in pairs if name == selected), None
+        )
+        descriptions = [name for name, offer in pairs if offer["resource"] == target]
+        offers = [offer for offer in offers if offer["resource"] == target]
+    index = decide(task, intent, offers)
     if index == -1:
         return None
-    if descriptions[index] != selected:
+    if not 0 <= index < len(descriptions) or descriptions[index] != selected:
         raise IsolationError("Ajan seçimi görev veya yetkiyle uyuşmuyor.")
     return selected
 
 
-async def execute(session, task, script):
+async def execute(session, task, script, *, planner=None):
     grants = await available(session)
-    selected = await asyncio.to_thread(plan, task, list(grants), script)
+    selected = await asyncio.to_thread(planner or plan, task, list(grants), script)
     if not selected:
         print("Görevle eşleşen tek bir yetki bulunamadı. İşlem yapılmadı.")
         return
@@ -139,17 +154,21 @@ async def run():
             "Alt süreç yasağı ve QuickJS kararı doğrulandı. AgentGate üzerinden işlem yapılmadı."
         )
         return
+    await run_task(args.agent)
+
+
+async def run_task(script, *, planner=None):
     agent = os.getenv("AGENTGATE_AGENT_ID") or input("Ajan kimliği > ").strip()
     key = os.getenv("AGENTGATE_AGENT_KEY") or getpass.getpass("Ajan anahtarı > ")
     token = os.getenv("AGENTGATE_DELEGATION") or getpass.getpass("Geçici yetki kodu > ")
     task = input("Görev > ").strip()
     async with connect_agent(agent, key, token) as session:
-        await execute(session, task, args.agent)
+        await execute(session, task, script, planner=planner)
 
 
-if __name__ == "__main__":
+def main(entrypoint):
     try:
-        asyncio.run(run())
+        asyncio.run(entrypoint())
     except IsolationError as error:
         raise SystemExit(str(error)) from None
     except (KeyboardInterrupt, EOFError):
@@ -158,3 +177,7 @@ if __name__ == "__main__":
         raise SystemExit(
             "İşlem tamamlanamadı. Yerel modeli, bağlantıyı, yetkiyi ve işlem geçmişini kontrol edin."
         ) from None
+
+
+if __name__ == "__main__":
+    main(run)

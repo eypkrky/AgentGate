@@ -146,3 +146,18 @@ def test_nonzero_exit_or_oversized_response_is_not_a_decision(tmp_path):
         external.run_external(
             program(tmp_path, 'process.stdout.write("SELECT 0\\nSKIP")'), b""
         )
+
+
+def test_standalone_exe_chooses_and_declines(tmp_path):
+    from checks.build_agent import build, compiler
+    from examples.external_agent import decide, self_check
+
+    if not compiler().is_file():
+        pytest.skip("Framework C# compiler unavailable")
+    binary = tmp_path / "FileAgent.exe"
+    build(binary)
+    self_check(binary, None)
+    offers = [{"tool": "files.update", "resource": "örnek.txt"}]
+    assert decide(binary, "örnek.txt değiştir", "files.update", offers) == 0
+    assert decide(binary, "örnek.txt değiştir", "files.update", offers * 2) == -1
+    assert decide(binary, "sil", "files.delete", offers) == -1

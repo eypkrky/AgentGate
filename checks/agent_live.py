@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 from contextlib import ExitStack
+from functools import partial
 from pathlib import Path
 
 import httpx
@@ -206,13 +207,32 @@ def check_direct_access(path):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--isolated",
         action="store_true",
         help="Require Windows LPAC and QuickJS for the agent selection",
     )
+    mode.add_argument(
+        "--external",
+        nargs="?",
+        type=Path,
+        const=Path(__file__).resolve().parents[1] / "external" / "file_agent.cjs",
+        help="Test a standalone .cjs or .exe program with the Windows broker",
+    )
+    args = parser.parse_args()
     planner = choose
-    if parser.parse_args().isolated:
+    if args.external:
+        from examples.external_agent import plan, require_windows
+
+        require_windows()
+        planner = partial(plan, source=args.external)
+        print(
+            "Guest: Windows LPAC + external stdio agent",
+            args.external.suffix,
+            flush=True,
+        )
+    elif args.isolated:
         from examples.isolated_agent import plan, require_windows
 
         require_windows()
