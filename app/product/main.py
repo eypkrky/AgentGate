@@ -11,7 +11,17 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import admin, auth, gateway, insights, operations, payments, planner, shop
+from . import (
+    admin,
+    auth,
+    gateway,
+    insights,
+    operations,
+    payments,
+    planner,
+    shop,
+    version_api,
+)
 from .proposals import Proposals
 from .recovery import lifespan
 from .source import Orders
@@ -122,7 +132,7 @@ def create_app(sessions=None, source=None, plan=None, *, sandbox=None, tools=())
             ready = db.get(Installation, 1) is not None
         return JSONResponse({"database": ready}, status_code=200 if ready else 503)
 
-    for module in (auth, gateway, admin, operations, insights):
+    for module in (auth, gateway, admin, operations, insights, version_api):
         app.include_router(module.router)
     if isinstance(source, shop.PickupSource):
         app.include_router(shop.router)

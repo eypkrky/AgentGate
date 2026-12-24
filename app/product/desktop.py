@@ -15,7 +15,6 @@ from types import MappingProxyType
 
 from app.services.decisions import Control
 
-from .proposals import Proposal
 from .source import SourceError
 from .tools import Tool
 
@@ -153,25 +152,6 @@ def proposed_text(arguments):
     return text
 
 
-@dataclass(frozen=True)
-class Replacement(Proposal):
-    previous: Snapshot = field(repr=False)
-
-    @property
-    def payload(self):
-        prefix = (
-            b"\xef\xbb\xbf" if self.previous.raw.startswith(b"\xef\xbb\xbf") else b""
-        )
-        return prefix + super().payload
-
-    def preview(self):
-        return {
-            **super().preview(),
-            "before": self.previous.text,
-            "previous_bytes": len(self.previous.raw),
-        }
-
-
 def verify_previous(file, proposal):
     try:
         if snapshot(file) == proposal.previous:
@@ -220,19 +200,22 @@ def publish_text(path, name, proposal, *, update=False):
 
 
 def text_creator(folder):
+    from .versions import FileChange, VersionArchive, VersionedTool
+
     path, scope = text_root(folder)
+    archive = VersionArchive(path, scope)
 
     def prepare(name, arguments):
         text = proposed_text(arguments)
         try:
             path(name).lstat()
         except FileNotFoundError:
-            return Proposal(text)
+            return FileChange(text, archive, name)
         except OSError:
             raise SourceError("FILE_UNAVAILABLE") from None
         raise SourceError("FILE_EXISTS")
 
-    return Tool(
+    return VersionedTool(
         "files.create",
         "Metin dosyası oluştur",
         Control(
@@ -247,11 +230,15 @@ def text_creator(folder):
         f"create-v1:{scope}",
         hint="yeni-not.txt",
         prepare=prepare,
+        archive=archive,
     )
 
 
 def text_updater(folder):
+    from .versions import FileChange, VersionArchive, VersionedTool
+
     path, scope = text_root(folder)
+    archive = VersionArchive(path, scope)
 
     def prepare(name, arguments):
         text = proposed_text(arguments)
@@ -260,12 +247,12 @@ def text_updater(folder):
             raise SourceError("FILE_DENIED")
         if original.text == text:
             raise SourceError("FILE_UNCHANGED")
-        proposal = Replacement(text, original)
+        proposal = FileChange(text, archive, name, original)
         if len(proposal.payload) > TEXT_LIMIT:
             raise SourceError("FILE_INVALID")
         return proposal
 
-    return Tool(
+    return VersionedTool(
         "files.update",
         "Metin dosyasını değiştir",
         Control(
@@ -280,6 +267,7 @@ def text_updater(folder):
         f"replace-v1:{scope}",
         hint="notlar.txt",
         prepare=prepare,
+        archive=archive,
         verify=lambda name, proposal: verify_previous(path(name), proposal),
     )
 

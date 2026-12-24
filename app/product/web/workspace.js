@@ -28,8 +28,9 @@ const mark = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3L35 9V20
 const brand = '<div class="brand">'+mark+'AgentGate</div>'
 const pill = (code,label) => '<span class="pill '+esc(code)+'">'+esc(label||status[code]||code)+'</span>'
 const button = (action,label,id="",cls="ghost") => '<button type="button" class="'+cls+'" data-act="'+action+'" data-id="'+esc(id)+'">'+esc(label)+'</button>'
-Object.assign(status,{FILE_QUARANTINED:"Dosya karantinaya taşındı",FILE_RESTORED:"Dosya geri yüklendi",RESTORE_BLOCKED:"Geri yükleme durduruldu",RESTORE_STARTED:"Geri yükleme başladı",RESTORE_RECONCILED:"Yarım kalan geri yükleme kontrol edildi"})
+Object.assign(status,{FILE_VERSION:"Dosya sürümü kaydedildi",FILE_QUARANTINED:"Dosya karantinaya taşındı",FILE_RESTORED:"Dosya geri yüklendi",RESTORE_BLOCKED:"Geri yükleme durduruldu",RESTORE_STARTED:"Geri yükleme başladı",RESTORE_RECONCILED:"Yarım kalan geri yükleme kontrol edildi"})
 Object.assign(messages,{
+  VERSION_UNAVAILABLE:"Sürüm arşivi doğrulanamadı.",VERSION_MODIFIED:"Sürüm kopyası değişmiş.",VERSION_UNSAFE:"Sürüm klasörü güvenli değil.",
  FILE_DELETE:"Dosyanın karantinaya taşınması için ayrı onay gerekiyor.",
  QUARANTINE_FAILED:"Dosya karantinaya taşınamadı. Çalışma alanını kontrol edin.",
  QUARANTINE_UNSAFE:"Karantina klasörü doğrulanamadı.",
@@ -77,6 +78,7 @@ async function api(path,data,headers={}){
   return body
 }
 function reset(){
+  versionFilter=""
   clearPrivate()
   state=null
   filters=""
@@ -201,7 +203,7 @@ function health(){
     block("Hata nedenleri",table(["Neden","Adet"],Object.entries(o.errors).map(([code,n])=>[esc(messages[code]||code),n])))
 }
 const pages = {tools:["Araç yetkileri",toolPanel],merchant:["Mağaza",merchant],metrics:["Analiz",()=>'<div id="liveActivity">'+metrics()+'</div>'],alerts:["Bildirimler",()=>'<div id="liveFeed">'+alertsPage()+'</div>'],reports:["Raporlar",reportsPage],health:["Sistem sağlığı",health],home:["Genel bakış",home],inbox:["Onay kutusu",()=>block("Açık talepler",jobs(state.pending))],
-  quarantine:["Karantina",quarantinePanel],history:["İşlemler",history],team:["Kullanıcılar",team],agents:["Ajanlar",agents],assign:["Atamalar",assignments],
+  versions:["Sürüm geçmişi",versionPanel],quarantine:["Karantina",quarantinePanel],history:["İşlemler",history],team:["Kullanıcılar",team],agents:["Ajanlar",agents],assign:["Atamalar",assignments],
   policies:["Politikalar",policies],source:["Bağlantı",source],audit:["Denetim",audit]}
 const routes={admin:["home","history","team","agents","assign","policies","source","health","audit"],
   support:["home","history","agents"],reviewer:["home","inbox","history","audit"],auditor:["home","history","audit"]}
@@ -213,6 +215,7 @@ function render(){
   if(state.source==="Kapalı"&&links.includes("assign"))links.splice(links.indexOf("assign"),1)
   if(role!=="support")links.splice(2,0,"metrics","alerts","reports")
   if(state.quarantine_enabled)links.splice(2,0,"quarantine")
+  if(state.versions_enabled)links.splice(2,0,"versions")
   if(!links.includes(view))view=role==="reviewer"?"inbox":"home"
   $("shell").innerHTML='<div class="layout"><a class="skip" href="#main">İçeriğe geç</a><aside>'+brand+'<nav aria-label="Ana menü">'+links.map(id=>button("go",pages[id][0],id,id===view?"current":"navBtn")).join("")+
     '</nav><div class="profile"><strong>'+esc(state.user.name)+'</strong><small>'+roles[role]+'</small>'+button("logout","Çıkış yap")+'</div></aside><main id="main" tabindex="-1">'+
@@ -236,6 +239,7 @@ async function refresh(){
     if(view==="reports")state.reports=await api("insights/reports")
   }
   if(view==="health" && state.user.role==="admin")state.operations=await api("operations")
+  if(view==="versions"&&state.versions_enabled)state.versions=await api("versions?offset="+offset+"&name="+encodeURIComponent(versionFilter))
   if(view==="quarantine"&&state.quarantine_enabled)state.quarantine=await api("quarantine?offset="+offset)
   render()
 }
@@ -307,6 +311,7 @@ function describe(job){
 let filters=""
 let draft=null, viewing=null
 async function act(action,id){
+  if(action.startsWith("version"))return versionAction(action,id)
   if(action.startsWith("quarantine"))return quarantineAction(action,id)
   if(action.startsWith("grant"))return toolAction(action,id)
   if(action.startsWith("shop"))return shopAction(action,id)
@@ -366,6 +371,7 @@ async function act(action,id){
 }
 async function submit(formEl){
   const data=Object.fromEntries(new FormData(formEl))
+  if(formEl.id==="versionFilter"){versionFilter=data.name.trim();offset=0;return refresh()}
   if(formEl.id==="grantForm")return saveGrant(data)
   if(formEl.id==="writeForm")return submitWrite(formEl,data)
   if(formEl.id.startsWith("shop"))return shopSubmit(formEl.id,data)

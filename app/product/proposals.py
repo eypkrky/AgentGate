@@ -1,6 +1,7 @@
 """Short-lived, immutable input for a single reviewed operation in the local process."""
 
 import secrets
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from threading import Lock
 
@@ -27,6 +28,10 @@ class Proposal:
 
     def reserve(self, db, job):
         """Optionally record recovery metadata before committing RUNNING."""
+
+    def stage(self, db, job):
+        """Prepare durable copies inside the exclusive write section."""
+        return nullcontext()
 
     def finish(self, db, job, success):
         """Finalize any reserved recovery record together with the job."""

@@ -679,7 +679,7 @@ def test_upgrade_0001_preserves_existing_data(tmp_path):
         with engine.connect() as conn:
             assert (
                 conn.scalar(text("SELECT version_num FROM alembic_version"))
-                == "0009_quarantine"
+                == "0010_file_versions"
             )
             assert conn.execute(
                 text("SELECT store, paused FROM installation")

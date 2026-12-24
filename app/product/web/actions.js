@@ -29,7 +29,8 @@ function toolPanel(){
    button("grantInfo","Ayrıntı",g.id)+(admin?button("grantRemove","Geri al",g.id,"danger"):
     agent&&tool?button("grantRun",g.review?"Onay iste":"Çalıştır",g.id,""):"")]
  })
- const archive=state.quarantine_enabled?'<div class="row">'+folder+button("go","Karantinayı aç","quarantine")+'</div>':folder
+ const archive='<div class="row">'+folder+(state.versions_enabled?button("go","Sürüm geçmişi","versions"):"")+
+  (state.quarantine_enabled?button("go","Karantinayı aç","quarantine"):"")+'</div>'
  return note+'<div class="toolCatalog">'+cards+'</div>'+archive+
   block("Etkin yetkiler",rows.length?table(["Ajan","Araç ve kaynak","Denetim","Bitiş","İşlem"],rows):
     empty(admin?"Bir araç seçip ilk yetkiyi verin.":"Henüz size atanmış bir araç yetkisi yok."),
@@ -111,7 +112,7 @@ async function submitWrite(formEl,data){
  return showResult(job)
 }
 
-function proposalView(p){
+function proposalView(p,nextTitle="Yazılacak metin",oldTitle="Mevcut metin"){
  if(p.kind==="quarantine")return '<div class="quarantineNotice"><strong>Dosya çalışma alanından kaldırılacak</strong>'+
   '<p>'+p.bytes.toLocaleString("tr-TR")+' bayt · Son değişiklik '+fmt(p.modified)+'</p>'+
   '<small>İçerik karantinada saklanır. Yalnızca yönetici geri yükleyebilir. Dosya değişirse yeni onay gerekir.</small></div>'
@@ -130,9 +131,9 @@ function proposalView(p){
   return '<div class="proposal"><h3>'+title+'</h3><small>'+bytes.toLocaleString("tr-TR")+
    ' bayt · UTF-8 · '+format+'</small><pre class="toolResult" tabindex="0">'+body+'</pre></div>'
  }
- const proposed=pane("Yazılacak metin",p.bytes,next)
+ const proposed=pane(nextTitle,p.bytes,next)
  if(p.before===undefined)return proposed
- return '<div class="proposalCompare">'+pane("Mevcut metin",p.previous_bytes,old)+proposed+'</div>'+
+ return '<div class="proposalCompare">'+pane(oldTitle,p.previous_bytes,old)+proposed+'</div>'+
   '<small>İlk fark '+(head+1)+'. satırda. Vurgulanan bölüm ilk farktan son farka kadar uzanır.</small>'
 }
 

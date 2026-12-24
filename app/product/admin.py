@@ -32,6 +32,7 @@ from .store import (
     now,
 )
 from .tools import NAME, ORDER_STATUS
+from .versions import archive_for
 
 router = APIRouter(prefix="/v1")
 
@@ -529,6 +530,7 @@ def state(
         registry = request.app.state.registry
         if actor.role == "admin":
             data["folder_name"] = getattr(request.app.state, "folder_name", None)
+            data["versions_enabled"] = archive_for(registry) is not None
             data["quarantine_enabled"] = isinstance(
                 registry.tools.get("files.delete"), DeleteTool
             )

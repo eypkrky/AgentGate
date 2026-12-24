@@ -110,6 +110,29 @@ class Grant(Base):
     active = Column(Boolean, nullable=False, default=True)
 
 
+class FileVersion(Base):
+    """Immutable content lives under .versions, independently of job retention."""
+
+    __tablename__ = "file_versions"
+    __table_args__ = (Index("file_versions_history", "scope", "state", "seq"),)
+    seq = Column(Integer, primary_key=True)
+    id = Column(String(32), unique=True, nullable=False, default=uid)
+    scope = Column(String(64), nullable=False)
+    name = Column(String(80), nullable=False)
+    lineage = Column(String(32), nullable=False)
+    number = Column(Integer, nullable=False)
+    kind = Column(String(12), nullable=False)
+    state = Column(String(12), nullable=False)
+    digest = Column(String(64), nullable=False)
+    size = Column(Integer, nullable=False)
+    stamp = Column(String(64))
+    source = Column(String(32))
+    actor = Column(String(32))
+    agent = Column(String(32))
+    operation = Column(String(32), nullable=False, index=True)
+    created = Column(Integer, nullable=False, default=now)
+
+
 class QuarantineItem(Base):
     """Retain the recovery record independently of ordinary job retention."""
 

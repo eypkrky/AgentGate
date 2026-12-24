@@ -213,7 +213,8 @@ def execute_write(db, request, response, job_id):
         raise HTTPException(409, "Taslak artık geçerli değil. Yeni talep oluşturun.")
     started = time.perf_counter()
     try:
-        result = action.execute(proposal)
+        with proposal.stage(db, job):
+            result = action.execute(proposal)
     except SourceError as error:
         proposal.finish(db, job, False)
         finalize(db, job, "FAILED", str(error))
