@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 306" width="1280" height="306" role="img" aria-labelledby="title description">
+  <title id="title">AgentGate</title>
+  <desc id="description">AI agent access control. A request crosses a policy gate with four possible decisions.</desc>
+  <defs>
+    <linearGradient id="night" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#0a101d"/><stop offset="1" stop-color="#142537"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#1ed7ae" stop-opacity=".22"/><stop offset="1" stop-color="#23b8a2" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="shield" x2=".7" y2="1">
+      <stop stop-color="#c4fff3"/><stop offset=".56" stop-color="#62e8c6"/><stop offset="1" stop-color="#22ad9a"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#214853"/><stop offset=".47" stop-color="#58e6bd"/><stop offset="1" stop-color="#265c6b"/>
+    </linearGradient>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="14" cy="14" r="1.3" fill="#8fbecc" opacity=".2"/>
+    </pattern>
+    <clipPath id="frame"><rect width="1280" height="306" rx="24"/></clipPath>
+    <path id="plate" d="M-118 -2Q-127 3 -118 8L-10 63Q0 68 10 63L118 8Q127 3 118 -2L10 -57Q0 -62 -10 -57Z"/>
+  </defs>
+  <g clip-path="url(#frame)">
+    <path fill="url(#night)" d="M0 0H1280V306H0Z"/>
+    <path fill="url(#grid)" d="M535 0H1280V306H535Z"/>
+    <ellipse cx="882" cy="158" rx="330" ry="239" fill="url(#halo)"/>
+    <g font-family="Segoe UI,Arial,Helvetica,sans-serif">
+      <text x="70" y="159" font-size="93" letter-spacing="-5" font-weight="700" fill="#f3f8ff">Agent<tspan fill="#66e1bc">Gate</tspan></text>
+      <text x="77" y="213" fill="#b2c9da" font-size="20" font-weight="600" letter-spacing="4.4">AI AGENT ACCESS CONTROL</text>
+    </g>
+    <g fill="none" stroke-linejoin="round" stroke-linecap="round">
+      <path d="M547 105H620L673 158H819M571 210H626L678 158M517 158H660" stroke="#355366" stroke-width="2"/>
+      <path d="M565 158H817" stroke="#56ccb4" stroke-width="2.5"/>
+      <path d="M608 152L614 158L608 164M715 152L721 158L715 164" stroke="#7fe4c9" stroke-width="3"/>
+      <g fill="#101e2d" stroke="#608497" stroke-width="2">
+        <circle cx="547" cy="105" r="5"/><circle cx="571" cy="210" r="5"/>
+        <circle cx="565" cy="158" r="5" stroke="#6be0c1"/>
+        <circle cx="674" cy="158" r="9" stroke="#6be0c1"/>
+      </g>
+      <path d="M982 153H1035L1134 54H1203" stroke="#64dcbc" stroke-width="2.5"/>
+      <path d="M986 155H1056L1090 121H1203" stroke="#89b5ec" stroke-width="2"/>
+      <path d="M986 157H1058L1088 187H1203" stroke="#e7b66b" stroke-width="2"/>
+      <path d="M980 159H1038L1133 254H1203" stroke="#db818d" stroke-width="2"/>
+      <g stroke-width="2">
+        <circle cx="1202" cy="54" r="21" stroke="#65e9c3" fill="#153c37"/>
+        <circle cx="1202" cy="121" r="21" stroke="#8dbff9" fill="#182f4b"/>
+        <circle cx="1202" cy="187" r="21" stroke="#ffc87c" fill="#3a3127"/>
+        <circle cx="1202" cy="254" r="21" stroke="#f39da8" fill="#412834"/>
+        <path stroke="#82f8d3" stroke-width="3.2" d="M1193 54L1199 60L1211 47"/>
+        <path stroke="#bedaff" d="M1190 121Q1202 105 1214 121Q1202 137 1190 121Z"/>
+        <circle cx="1202" cy="121" r="3" fill="#bedaff"/>
+        <path stroke="#ffd195" stroke-width="3" d="M1198 180V194M1206 180V194"/>
+        <path stroke="#ffb0b7" stroke-width="3" d="M1196 248L1208 260M1208 248L1196 260"/>
+      </g>
+      <g transform="translate(871 188)">
+        <use href="#plate" y="21" stroke="#356376" stroke-dasharray="4 7"/>
+        <use href="#plate" y="5" fill="#102534" stroke="#438e91" stroke-width="2"/>
+        <use href="#plate" y="-14" fill="#133745" stroke="url(#edge)" stroke-width="2"/>
+        <use href="#plate" y="-32" fill="#133040" stroke="url(#edge)" stroke-width="2.5"/>
+        <ellipse cx="0" cy="-27" rx="67" ry="20" fill="url(#halo)" stroke="#4fbbad" opacity=".55"/>
+      </g>
+      <path fill="#133e45" stroke="#438d8e" stroke-width="2" d="M879 45L943 71V113Q942 159 879 191Q816 159 815 113V71Z"/>
+      <path fill="url(#shield)" stroke="#adffe6" stroke-width="2" d="M871 39L935 65V107Q934 153 871 185Q808 153 807 107V65Z"/>
+      <path fill="#0d3038" d="M871 49L926 71V107Q925 147 871 175Q817 147 816 107V71Z"/>
+      <path d="M871 49L926 71V107Q925 147 871 175Z" fill="#1c5455"/>
+      <path d="M839 134L871 78L903 134M852 115H890" stroke="#88f5d4" stroke-width="11"/>
+    </g>
+  </g>
+</svg>

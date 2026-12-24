@@ -1,52 +1,70 @@
-# AgentGate · Final demosu
+<p align="center">
+  <img src="docs/assets/agentgate.svg" width="100%" alt="AgentGate · Yapay zekâ ajanları için erişim denetimi">
+</p>
 
-Bu bilgisayarda **Final-Demo.bat** dosyasını çift tıkla. Açılan tarayıcıda sağ üstteki model göstergesinin yeşile dönmesini bekle. Konsol penceresi açık kalsın. Ctrl+C ile kapatabilirsin. Her başlatmada ayrı, geçici bir SQLite veritabanı oluşturulur. Sunum bittiğinde geçmiş, roller ve kurallar sıfırlanır.
+<p align="center">
+  <a href="#hızlı-başlangıç"><strong>Hızlı&nbsp;başlangıç</strong></a> &nbsp; · &nbsp;
+  <a href="docs/TOUR.md">Ekran&nbsp;turu</a> &nbsp; · &nbsp;
+  <a href="docs/ARCHITECTURE.md">Mimari</a> &nbsp; · &nbsp;
+  <a href="docs/INTEGRATION.md">API&nbsp;ve&nbsp;MCP</a> &nbsp; · &nbsp;
+  <a href="docs/README.en.md">English</a>
+</p>
 
-## Sınıfta gösterim
+**AgentGate**, yapay zekâ ajanlarının sipariş verilerine erişimini denetleyen bir FastAPI uygulamasıdır. Destek çalışanı *“Bu sipariş hangi aşamada?”* diye sorar. Model bir araç önerir. Sunucu, çalışana hangi siparişin atandığını ve o anda sorgu yapıp yapamayacağını kontrol eder.
 
-“Gemma Türkçe talimattan bir araç ve kayıt sayısı seçiyor. AgentGate önce ajanın yetkisini kontrol ediyor. İzin çıkarsa geçmiş işlemler ve isteğin kapsamı üzerinden risk hesaplanıyor.”
+Projede bu akışı deneyebileceğiniz bir mağaza da var. **Kıyı Kahve** üzerinden sipariş oluşturabilir, bir destek çalışanına görev verebilir ve kararın gerekçesini yönetim panelinde inceleyebilirsiniz.
 
-Her kartı seçtikten sonra **Ajanı çalıştır** düğmesine bas. Demoya varsayılan rollerle bu sırada başla.
+<table>
+  <tr><th width="50%"><a href="docs/assets/home.png">AgentGate · Yönetim paneli</a></th><th width="50%"><a href="docs/assets/store.png">Kıyı Kahve · Mağaza</a></th></tr>
+  <tr><td width="50%"><a href="docs/assets/home.png"><img width="100%" alt="120 test isteğinin sonuçları ve son işlemler" src="docs/assets/home.png"></a></td><td width="50%"><a href="docs/assets/store.png"><img width="100%" alt="Kıyı Kahve ürün kataloğu ve kavurma filtreleri" src="docs/assets/store.png"></a></td></tr>
+</table>
 
-| Senaryo | Beklenen sonuç | Ekranda göster |
-| --- | --- | --- |
-| Normal erişim | Destek 3 sipariş okur | Kayıtları göster |
-| Hassas veri | Destek 5 müşteri okur, izleme başlar | Risk 35, araç çalıştı |
-| Yetkisiz işlem | Destek 10 müşteriyi dışa aktaramaz | DENY, risk hesabı atlandı |
-| İnsan onayı | Finans 100 siparişi dışa aktarmak ister | ALLOW ve 75 puan. Onayla ve çalıştır, sonra CSV indir |
-| Yüksek hacim | Finans 500 müşteriyi dışa aktarmak ister | ALLOW ve 95 puan. Risk nedeniyle araç çalışmadı |
+## Bir sorgu nasıl sonuçlanır?
 
-Serbest komut olarak “25 siparişi listele” yaz. Ardından Politikalar ekranında Destek rolü için 20 ve üzeri sipariş okumayı engelleyen kural ekle. Aynı talimatı yeniden çalıştır. İşlem geçmişinden iki sonucu karşılaştır.
+Ajan yalnızca `orders.get_status` aracını kullanabilir. Sipariş numarası sunucudaki süreli atamadan gelir. Ajan kendine başka bir sipariş seçemez, müşteri listesini okuyamaz veya iade başlatamaz.
 
-Kayıtlar örnektir. Model tek çağrıda 1–1000 müşteri veya sipariş için okuma ya da CSV dışa aktarma seçer. Panel onay bekleyen işlemi tekrar yetki kontrolünden geçirir. Çıktılar sekmenin belleğinde tutulur. Sayfa yenilenince geçmiş kalır, CSV ve önizleme için isteği yeniden çalıştırmak gerekir.
+| Karar | Sunucunun yaptığı işlem | Adet |
+|---|---|---:|
+| 🟢&nbsp;**ALLOW** | Atanan siparişin durumunu okur. | 4 |
+| 🟡&nbsp;**MONITOR** | Sorguyu çalıştırır ve inceleme için uyarı oluşturur. | 8 |
+| 🔵&nbsp;**APPROVAL** | İkinci bir kişinin onayını bekler. Çalıştırmadan önce yetkiyi tekrar kontrol eder. | 68 |
+| 🔴&nbsp;**BLOCK** | Sipariş kaynağına gitmeden isteği durdurur. | 40 |
 
-## Takım arkadaşının Python modülü
+[120 istekli otomatik provada](docs/VERIFICATION.md) dört test hesabı 16 sipariş üzerinde çalıştı. Başka bir çalışana atanmış siparişlere yönelik 40 isteğin tamamı engellendi. Bu sayılar yalnızca bu senaryoyu gösterir.
 
-Dosyayı örneğin `app/services/team_risk.py` olarak ekle. Modül `calculate_risk_score(features: dict) -> dict` sağlamalı. PowerShell'de proje dizininde başlat.
+## Hızlı başlangıç
 
-```powershell
-$env:AGENTGATE_RISK_MODULE = "app.services.team_risk"
-.\Final-Demo.bat
-```
-
-Demo hesabına dönmek için yeni bir PowerShell penceresinden başlat. Panelin sağ üstünde kullanılan risk modülü yazar.
-
-- `features` önceki işlemlerin özetidir. Alanlar `total_actions`, `allow_count`, `deny_count`, `deny_rate`, `success_count`, `failed_count`, `timeout_count`, `error_rate`, `unique_actions`, `unique_resources`, `avg_latency_ms`, `action_counts` ve `resource_counts`. Oranlar 0–1 aralığındadır.
-- Müşteri ve sipariş araçlarında `features["request"]` güncel çağrının `agent_id`, `role`, `session_id`, `action`, `resource` ve `count` bilgilerini taşır. Geçmiş rapor çağrılarında bu alan isteğe bağlıdır.
-- Örnek dönüş `{"risk_score": 75, "risk_level": "HIGH", "intervention": "APPROVAL"}`. Puan 0–100, seviye LOW / MEDIUM / HIGH / CRITICAL, müdahale ALLOW / MONITOR / APPROVAL / BLOCK olmalı. Geçersiz sonuçta araç engellenir. Politika reddinde risk fonksiyonu çağrılmaz.
-- Bağlantı noktası `app/services/risk_adapter.py`. Modül seçilirse kendi müdahale kararı uygulanır. Varsayılan demo hesabı, mevcut kural tabanlı geçmiş puanına hacim ve hassasiyet eşiklerini ekler. Puanlar sunum içindir. Eğitimli bir anomali modeli henüz bağlanmadı.
-
-## Başka bir bilgisayarda ilk kurulum
-
-Python 3.11 ile proje dizininde çalıştır.
+Windows, Python 3.11 ve ilk kurulum için internet bağlantısı gerekir. Projeyi indirdikten sonra PowerShell’de proje klasörünü açın.
 
 ```powershell
-py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m pytest -q
-.\Final-Demo.bat
+.\Kurulum.bat
+.\Magaza.bat
 ```
 
-Yerel model sunucusu için varsayılan adres `http://127.0.0.1:8080/v1`. Başlatıcı mevcut sunucuyu kullanır. Port boşsa bu bilgisayardaki Gemma klasöründen llama-server başlatmayı dener. Başka bir bilgisayarda JSON şeması destekleyen llama-server ve modeli ayrıca kurup başlat. Gerekirse başlatmadan önce `$env:AGENTGATE_MODEL_URL` değişkenini kendi yerel sunucunun /v1 adresine ayarla. Model dosyası arşive dahil değildir.
+1. İlk açılışta bir yönetici hesabı oluşturun. Parola yazarken terminalde görünmez. Sunucu çalışırken terminali açık bırakın.
+2. [Mağazada](http://127.0.0.1:8765/shop/) sepete bir kahve ekleyip sipariş verin. Takip kodunu saklayın.
+3. [Yönetim panelinde](http://127.0.0.1:8765/) **Kullanıcılar** bölümünden destek çalışanı davet edin. **Ajanlar** bölümünde ona bir ajan bağlayın. **Mağaza → Destek ata** ile siparişi seçin.
+4. Ayrı bir gizli pencerede daveti etkinleştirin. Destek hesabıyla giriş yapın ve komut alanını boş bırakarak **Durumu doğrula** düğmesine basın.
 
-Normal FastAPI giriş noktası `app.main:app` olarak kalır. Bu girişte mevcut veritabanına eksik tablo ve sütunlar eklenir. Yerel yönetim paneli ve üç demo ajanı `demo.py` ile açılır.
+Form üzerinden ilk sorgu için model gerekmez. Türkçe komutlar için [yerel model ayarlarını](docs/SETUP.md#model) yapın. Model ağırlıkları pakete dahil değildir. Sunucuyu `Ctrl+C` ile durdurabilirsiniz.
+
+## Deneyin
+
+| Komut | Ne yapar? |
+|---|---|
+| `.\Pilot-Kontrol.bat` | Geçici mağazada 120 isteği çalıştırır, yedekten geri yükleme ve eski oturumları kontrol eder. |
+| `.\Odeme-Kontrol.bat` | Ödeme imzası, tutar, zaman aşımı ve stok kontrollerini çevrimdışı sınar. |
+| `.\AgentGate-Kontrol.bat` | Otomatik test paketini çalıştırır. |
+
+**Kullanım kapsamı · 0.4** &nbsp; Yerel mağazada ödeme teslim sırasında kaydedilir. [iyzico sandbox](docs/IYZICO.md) ayrı bir test mağazası kullanır. Canlı kart tahsilatı yoktur. Bu sürüm kontrollü yerel kullanım içindir. Mağazayı doğrudan internete açmayın.
+
+## Belgeler
+
+| Konu | Kılavuz |
+|---|---|
+| Kurulum | [Windows, Gemma ve veri kaynakları](docs/SETUP.md) · [Mağaza yönetimi](docs/KIYI.md) |
+| Geliştirme | [İstek akışı ve kod haritası](docs/ARCHITECTURE.md) · [Python istemcisi ve MCP](docs/INTEGRATION.md) |
+| İşletim | [PostgreSQL, Docker, OIDC ve yedekleme](docs/OPERATIONS.md) · [Test ödemeleri](docs/IYZICO.md) |
+| Doğrulama | [Test sonuçları ve sınırları](docs/VERIFICATION.md) · [GitHub Actions](https://github.com/eypkrky/AgentGate/actions/workflows/verify.yml) · [Katkı rehberi](CONTRIBUTING.md) |
+
+<sub>Güncel uygulama <a href="app/product/">app/product</a> altında. <a href="docs/LEGACY.md">Önceki demo</a> ayrı bir giriş noktası kullanır.</sub>
