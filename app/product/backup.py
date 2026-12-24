@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .store import (
     Assignment,
+    Grant,
     Installation,
     Job,
     Login,
@@ -56,6 +57,7 @@ def restore(source, destination):
             db.query(Login).delete()
             db.query(User).update({"invitation": None, "expiry": None})
             db.query(Worker).update({"active": False, "digest": None})
+            db.query(Grant).update({"active": False})
             db.query(Assignment).update({"active": False})
             db.query(Job).filter(
                 Job.stage.in_(("PLANNING", "WAITING", "READY", "RUNNING"))

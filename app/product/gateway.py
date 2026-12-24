@@ -14,7 +14,7 @@ from .auth import Body, human, identify, session
 from .behavior import baseline, control, measure
 from .planner import models
 from .source import SourceError
-from .store import Assignment, Event, Job, Policy, User, Worker, audit, lock, now
+from .store import Assignment, Event, Grant, Job, Policy, User, Worker, audit, lock, now
 from .tools import NAME, ORDER_STATUS
 
 router = APIRouter(prefix="/v1")
@@ -45,9 +45,17 @@ def tool_name(job):
 
 
 def resolve(request, config, name, assignment):
-    if not assignment or name != ORDER_STATUS:
+    if not assignment:
         return None
-    return request.app.state.registry.bind(name, config.store, str(assignment.order_id))
+    registry = request.app.state.registry
+    if name == ORDER_STATUS and isinstance(assignment, Assignment):
+        return registry.bind(name, config.store, str(assignment.order_id))
+    if not isinstance(assignment, Grant) or assignment.tool != name:
+        return None
+    action = registry.bind(name, config.store, assignment.resource, assignment.review)
+    if action and action.target == assignment.target:
+        return action
+    return None
 
 
 def summary(job):
@@ -91,6 +99,7 @@ def authorized(db, source, config, actor, agent, assignment, generation):
         and assignment
         and assignment.active
         and assignment.user == actor.user
+        and (not isinstance(assignment, Grant) or assignment.agent == agent.id)
         and assignment.store == config.store
         and assignment.expiry > now()
     )
@@ -127,7 +136,9 @@ def recheck(db, request, job_id, expected):
         raise
     if actor.user != job.user or (actor.agent and actor.agent != job.agent):
         raise HTTPException(404, "İşlem bulunamadı.")
-    assignment = db.get(Assignment, job.assignment)
+    assignment = db.get(
+        Assignment if tool_name(job) == ORDER_STATUS else Grant, job.assignment
+    )
     agent = db.get(Worker, job.agent)
     if (
         job.policy != config.policy
@@ -232,7 +243,11 @@ def submit(
         }.get(previous.stage, 200)
         return {**summary(previous), "replayed": True}
 
+    if data.tool != ORDER_STATUS:
+        assignment = db.get(Grant, data.assignment)
     allowed = authorized(db, source, config, actor, agent, assignment, agent.generation)
+    if data.tool != ORDER_STATUS and data.task:
+        allowed = False
     action = (
         resolve(request, config, data.tool, assignment)
         if allowed and not data.arguments
@@ -247,6 +262,9 @@ def submit(
         floor = action.floor(floor)
     risk = decide(allowed, floor, lambda: baseline(features))
     risk["tool"] = data.tool
+    if allowed and data.tool != ORDER_STATUS:
+        risk["resource"] = action.resource
+        risk["minimum"] = "APPROVAL" if action.review else action.tool.minimum.action
     risk["profile"] = data.profile if data.task else None
     risk["channel"] = "external" if actor.agent else ("model" if data.task else "form")
     risk["limits"] = {

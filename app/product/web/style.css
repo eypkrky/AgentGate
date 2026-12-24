@@ -109,3 +109,9 @@ h1:focus,main:focus{outline:none}
 nav{margin:22px 0}nav button{padding:9px 12px}
 @media(max-width:930px){nav{margin:0}}
 @media(max-width:720px){.tri{grid-template-columns:1fr}}
+.toolCatalog{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr));gap:16px}
+.toolCatalog section{margin:0;display:flex;flex-direction:column;align-items:flex-start;gap:12px}
+.toolCatalog section h2,.toolCatalog section p{margin:0}
+.toolCatalog section button{margin-top:auto}
+.toolResult{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;color:var(--text);background:var(--field);padding:16px;border-radius:10px}
+.toolRef{overflow-wrap:anywhere;display:block;font-size:.87em;color:var(--muted)}

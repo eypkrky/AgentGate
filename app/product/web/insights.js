@@ -61,7 +61,7 @@ function riskDetail(job){
  if(f){
  result+='<p>Önceki çağrılar</p>'+table(["1 dk","10 dk","1 saat","24 saat"],[[f.calls_60,f.calls_600,f.calls_3600??"—",f.calls_86400??"—"]])+
  '<p>10 dakikada '+f.denied_600+' ret · '+f.errors_600+' hata · Bu ajanla '+f.agent_calls+' istek</p>'
- if(limits)result+='<small>Farklı sipariş için izleme '+limits.monitor+', onay '+limits.review+', üst sınır '+limits.orders+'. İstek sınırı '+limits.calls+'.</small>'
+ if(limits)result+='<small>Farklı kaynak için izleme '+limits.monitor+', onay '+limits.review+', üst sınır '+limits.orders+'. İstek sınırı '+limits.calls+'.</small>'
  if(f.active_periods!=null)result+='<p>'+(f.usual_calls==null?"Kişisel karşılaştırma için en az altı etkin dönem gerekli.":"Geçmiş "+f.active_periods+" etkin dönemde 10 dakikalık ortanca "+f.usual_calls+" çağrı.")+'</p>'
  if(f.unusual_volume)result+='<p class="alert">Hacim kişinin olağan düzeyini geçti. Bu işaret kararı değiştirmedi.</p>'
  }

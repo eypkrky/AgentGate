@@ -31,7 +31,7 @@ def provision(connection, password):
     connection.execute("GRANT USAGE ON SCHEMA public TO ag_web")
     connection.execute("GRANT SELECT ON ALL TABLES IN SCHEMA public TO ag_web")
     connection.execute(
-        "GRANT INSERT, UPDATE ON users,workers,assignments,jobs,products,purchases,sandbox_payments,alert_reads TO ag_web"
+        "GRANT INSERT, UPDATE ON users,workers,assignments,tool_grants,jobs,products,purchases,sandbox_payments,alert_reads TO ag_web"
     )
     connection.execute("GRANT INSERT, UPDATE, DELETE ON logins TO ag_web")
     connection.execute(

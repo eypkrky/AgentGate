@@ -24,6 +24,7 @@ class Tool:
     run: Callable[[str], dict]
     # A changed destination or operation must invalidate outstanding grants.
     scope: str
+    hint: str = ""
 
 
 @dataclass(frozen=True)
@@ -31,9 +32,21 @@ class Action:
     tool: Tool
     resource: str
     target: str
+    review: bool = False
 
     def floor(self, volume: Control) -> Control:
-        return max((volume, self.tool.minimum), key=lambda c: ORDER.index(c.action))
+        controls = [volume, self.tool.minimum]
+        if self.review:
+            controls.append(
+                Control(
+                    "APPROVAL",
+                    "GRANT_REVIEW",
+                    "Bu yetki her çalıştırmada onay gerektirir.",
+                    75,
+                    "HIGH",
+                )
+            )
+        return max(controls, key=lambda c: ORDER.index(c.action))
 
     def execute(self):
         return self.tool.run(self.resource)
@@ -53,7 +66,7 @@ class Registry:
             tools[tool.name] = tool
         self.tools = MappingProxyType(tools)
 
-    def bind(self, name, store, resource):
+    def bind(self, name, store, resource, review=False):
         tool = self.tools.get(name)
         if not tool or not tool.valid(resource):
             return None
@@ -62,10 +75,10 @@ class Registry:
             key = f"{store}/{resource}"
         else:
             key = json.dumps(
-                [store, name, tool.scope, tool.minimum.action, resource],
+                [store, name, tool.scope, tool.minimum.action, resource, review],
                 separators=(",", ":"),
             )
-        return Action(tool, resource, hashlib.sha256(key.encode()).hexdigest())
+        return Action(tool, resource, hashlib.sha256(key.encode()).hexdigest(), review)
 
 
 def order_tool(get_source):

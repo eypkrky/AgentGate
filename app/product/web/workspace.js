@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id)
 const esc = raw => String(raw ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c])
 const fmt = t => new Date(t * 1000).toLocaleString("tr-TR",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})
 const roles = {admin:"Yönetici",support:"Destek",auditor:"Denetçi",reviewer:"Onay sorumlusu"}
-const status = {SANDBOX_RESULT:"iyzico test sonucu",SHOP_RESUME:"Sipariş alımı açıldı",SHOP_PAUSE:"Sipariş alımı durdu",RISK_ALERT:"Risk uyarısı",SHOP_ORDER:"Sipariş güncellendi",SHOP_OPEN:"Mağaza açıldı",PRODUCT_SAVED:"Ürün kaydedildi",WAITING:"Onay bekliyor",READY:"Onaylandı",REJECTED:"Reddedildi",BLOCKED:"Engellendi",
+const status = {GRANT_CREATED:"Araç yetkisi verildi",GRANT_REVOKED:"Araç yetkisi geri alındı",SANDBOX_RESULT:"iyzico test sonucu",SHOP_RESUME:"Sipariş alımı açıldı",SHOP_PAUSE:"Sipariş alımı durdu",RISK_ALERT:"Risk uyarısı",SHOP_ORDER:"Sipariş güncellendi",SHOP_OPEN:"Mağaza açıldı",PRODUCT_SAVED:"Ürün kaydedildi",WAITING:"Onay bekliyor",READY:"Onaylandı",REJECTED:"Reddedildi",BLOCKED:"Engellendi",
   RUNNING:"Kaynak sorgulanıyor",PLANNING:"Değerlendiriliyor",SUCCESS:"Tamamlandı",CANCELLED:"İptal edildi",
   FAILED:"Hata",UNKNOWN:"Sonuç belirsiz",EXPIRED:"Süresi doldu",ALLOW:"İzin verildi",MONITOR:"İzleniyor",
   APPROVAL:"Onay gerekli",BLOCK:"Engellendi",DECIDED:"Karar kaydedildi",SOURCE_STARTED:"Kaynağa iletildi",
@@ -12,14 +12,14 @@ const status = {SANDBOX_RESULT:"iyzico test sonucu",SHOP_RESUME:"Sipariş alım�
   WORKER_CREATED:"Ajan oluşturuldu",INSTALL:"Kurulum",LOGIN:"Giriş",LOGOUT:"Çıkış",USER_DISABLED:"Hesap kapatıldı",
   PAUSED:"Erişim durdu",RESUMED:"Erişim açıldı",REVOKED:"Atama iptal edildi",POLICY:"Politika yayımlandı",
   ACTIVATED:"Hesap açıldı",INVITE:"Davet oluşturuldu",DELEGATED:"Yetki devredildi"}
-const messages = {UNUSUAL_VOLUME:"İstek hacmi çalışanın olağan seviyesinin üzerinde.",QUOTA_CHANGED:"Güncel kota işlemi durdurdu.",
+const messages = {FILE_READ:"Atanan dosyaya erişim izleniyor.",GRANT_REVIEW:"Bu işlem için ikinci kişi onayı gerekiyor.",GRANT_REVOKED:"Araç yetkisi geri alındı.",FILE_DENIED:"Bu dosyaya erişim yasak.",FILE_INVALID:"Dosya UTF-8 metni olmalı ve 64 KiB sınırını aşmamalı.",FILE_UNAVAILABLE:"Dosya açılamadı. Yetki verilen dosyayı kontrol edin.",UNUSUAL_VOLUME:"İstek hacmi çalışanın olağan seviyesinin üzerinde.",QUOTA_CHANGED:"Güncel kota işlemi durdurdu.",
   PERMITTED:"Görev, yetki ve kota doğrulandı.",POLICY_DENIED:"Yetki veya atama geçerli değil.",
   VOLUME_REVIEW:"Yoğun erişim nedeniyle ikinci kişi onayı gerekiyor.",VOLUME_MONITOR:"Yoğun erişim izlemeye alındı.",
   BEHAVIOR_MONITOR:"Son işlemlerde birden fazla yetki reddi var.",RATE_LIMIT:"İstek sınırı doldu.",
-  ORDER_LIMIT:"Sipariş erişim sınırı doldu.",NO_SOURCE:"Veri kaynağı bağlı değil. Yöneticiyle görüşün.",
+  ORDER_LIMIT:"Farklı kaynak sınırı doldu.",NO_SOURCE:"Veri kaynağı bağlı değil. Yöneticiyle görüşün.",
   SOURCE_AUTH:"Kaynak izni doğrulanamadı.",SOURCE_BUSY:"Mağaza meşgul. Daha sonra yeniden deneyin.",SOURCE_DOWN:"Mağaza bağlantısı kesildi.",
   SOURCE_INVALID:"Sipariş kaydı doğrulanamadı.",SOURCE_TIMEOUT:"Mağaza zamanında yanıt vermedi.",
-  SOURCE_ERROR:"Sipariş durumu doğrulanamadı.",CLARIFY:"Sipariş numarası yazmadan seçili kaydın durumunu sorun.",
+  SOURCE_ERROR:"İşlem sonucu doğrulanamadı.",CLARIFY:"Sipariş numarası yazmadan seçili kaydın durumunu sorun.",
   UNSUPPORTED:"Bu ajan yalnızca seçili siparişin durumunu sorgulayabilir.",
   MODEL_UNAVAILABLE:"Modelden yanıt alınamadı. Komut alanını boş bırakarak doğrudan sorgulayabilirsiniz.",
   POLICY_CHANGED:"İşlem sırasında politika değişti.",AGENT_CHANGED:"Ajan yetkisi güncellendi.",
@@ -77,7 +77,7 @@ function reset(){
   login()
 }
 function login(){
-  $("shell").innerHTML='<main class="login"><div class="top">'+brand+theme()+'</div><div class="welcome"><div class="pitch"><span class="eyebrow">AJAN ERİŞİM MERKEZİ</span><h1>Her işlem için<br>doğru yetki.</h1><p>Atanmış siparişleri sorgulayın, erişim taleplerini inceleyin ve kararları tek bir yerden takip edin.</p>'+(hasShop?linkShop:"")+'</div>'+
+  $("shell").innerHTML='<main class="login"><div class="top">'+brand+theme()+'</div><div class="welcome"><div class="pitch"><span class="eyebrow">AJAN ERİŞİM MERKEZİ</span><h1>Her işlem için<br>doğru yetki.</h1><p>Ajanlara süreli araç yetkileri verin, bekleyen istekleri inceleyin ve kararları tek yerden takip edin.</p>'+(hasShop?linkShop:"")+'</div>'+
     (oidc?block("Kurumsal oturum",'<a href="/v1/oidc/start" class="sso">Kurum hesabıyla giriş yap →</a>'):
     block(inviteMode?"Davetini etkinleştir":"Hesabına giriş yap", form("login",
     field("Kullanıcı adı",entry("name","kullanici","text",'autocomplete="username" maxlength="48"'))+
@@ -93,20 +93,21 @@ function overview(){
 }
 function jobs(rows){
   return table(["Zaman","Talep","İsteyen","Karar","Durum",""],rows.map(j=>[
-    fmt(j.created),'<code>'+esc(j.id.slice(0,8))+'</code>',person(j.user),pill(j.decision),pill(j.stage),
+    fmt(j.created),'<code>'+esc(j.tool)+'</code><small class="toolRef">'+esc(j.id.slice(0,8))+'</small>',person(j.user),pill(j.decision),pill(j.stage),
     button("detail","İncele",j.id)]))
 }
 function home(){
   const admin=state.user.role==="admin"
   let content = overview()
+  if(state.tools?.length||state.grants?.length)content+=toolOverview()
   if(admin&&hasShop) content+=block("Kıyı Kahve",'<div class="row">'+linkShop+button("go","Siparişleri ve stoğu yönet","merchant","")+'</div>',"Sipariş oluşturun, destek çalışanı atayın ve durum değişikliklerini izleyin.")
-  if(admin){
+  if(admin&&state.source!=="Kapalı"){
     const n=state.users.some(u=>u.role==="support" && u.active)
     const steps=[[n,"Destek çalışanı davet et","team"],[state.agents.length,"Kişiye bir ajan bağla","agents"],
       [state.assignments.length,"Sipariş ata","assign"],[state.source!=="Kapalı","Veri kaynağı seç","source"]]
     content+=block("Kurulum adımları",'<div class="steps">'+steps.map(([done,title,target],i)=>button("go",(done?"✓ ":i+1+" · ")+title,target,done?"ok":"ghost")).join("")+'</div>',"Hazır adımlar yeşil görünür. Kaynak erişimini ilk sorguda doğrulayın.")
   }
-  if(state.user.role==="support"){
+  if(state.user.role==="support"&&state.source!=="Kapalı"){
     const options=state.agents.filter(a=>a.active&&a.expiry>Date.now()/1000)
     content+=block("Sipariş durumunu sorgula",state.assignments.length&&options.length?
       form("run",'<div class="columns">'+field("Görev",select("assignment",state.assignments.map(a=>option(a.id,"Sipariş #"+a.order_id+" · "+fmt(a.expiry)+" son")).join("")))+
@@ -131,7 +132,7 @@ function owners(name){
 function agents(){
   const admin=state.user.role==="admin"
   return (admin?block("Ajan ekle",form("agent",'<div class="columns">'+field("Ad",entry("name","Destek ajanı"))+
-    field("Sahip",owners("owner"))+'</div>',"Ajanı ekle"),"Ajan yalnızca sahibine atanmış siparişleri okuyabilir."):"")+
+    field("Sahip",owners("owner"))+'</div>',"Ajanı ekle"),"Her ajanın sahibini belirleyin. Araç erişimini ayrıca verin."):"")+
     block("Ajan erişimi",table(["Ajan","Sahip","Durum","Bitiş","İşlem"],state.agents.map(a=>[esc(a.name),person(a.owner),
     pill(a.active?"SUCCESS":"BLOCKED",a.active?"Aktif":"Durduruldu"),fmt(a.expiry),
     admin?(a.active?button("suspend","Durdur",a.id,"danger")+button("rotate",a.external?"Anahtarı yenile":"API anahtarı",a.id):button("resume","Aç",a.id)):
@@ -145,11 +146,11 @@ function assignments(){
       "#"+a.order_id,person(a.user),fmt(a.expiry),button("revoke","Geri al",a.id,"danger")])))
 }
 function policies(){
-  const labels={monitor_at:"İzleme başlangıcı",review_at:"İnsan onayı",max_orders:"En fazla farklı sipariş",max_calls:"En fazla istek"}
+  const labels={monitor_at:"İzleme başlangıcı",review_at:"İnsan onayı",max_orders:"En fazla farklı kaynak",max_calls:"En fazla istek"}
   return block("Erişim sınırları · v"+state.policy.version,form("policy",
     '<div class="columns">'+Object.keys(labels).map(key=>field(labels[key],entry(key,"","number",'min="1" max="1000" value="'+state.policy[key]+'"'))).join("")+'</div>',"Etkiyi önizle"),
     "Son 10 dakika için kullanıcı başına geçerlidir. Her yeni sürüm bekleyen işleri iptal eder.")+
-    block("Kural geçmişi",table(["Sürüm","İzleme","Onay","Sipariş","İstek",""],state.policies.map(p=>[
+    block("Kural geçmişi",table(["Sürüm","İzleme","Onay","Kaynak","İstek",""],state.policies.map(p=>[
       "v"+p.version,p.monitor_at,p.review_at,p.max_orders,p.max_calls,p.version!==state.policy.version?button("restore","Forma aktar",p.version):"Etkin"])))
 }
 function history(){
@@ -167,13 +168,13 @@ function audit(){
     fmt(e.created),esc(status[e.kind]||e.kind),person(e.actor),'<code>'+esc(e.ref.slice(0,10))+'</code>'])),"En yeni 40 olay")
 }
 function source(){
-  if(hasShop)return block("Kıyı Kahve",linkShop,"Mağaza, sipariş ve stok verileri bu kuruluma bağlıdır. Durum sorgusu yalnız atanmış kayıt için çalışır.")+block("Acil kontrol",button("pause",state.paused?"Erişimi yeniden aç":"Tüm sorguları durdur","",state.paused?"":"danger"),"Bu ayar ajan sorgularını durdurur. Sipariş alımını ayrıca Mağaza bölümünden yönetebilirsiniz.")
+  if(hasShop)return block("Kıyı Kahve",linkShop,"Mağaza, sipariş ve stok verileri bu kuruluma bağlıdır. Durum sorgusu yalnız atanmış kayıt için çalışır.")+block("Acil kontrol",button("pause",state.paused?"Erişimi yeniden aç":"Tüm işlemleri durdur","",state.paused?"":"danger"),"Bu ayar ajanların tüm araç isteklerini durdurur. Sipariş alımını ayrıca Mağaza bölümünden yönetebilirsiniz.")
   return block("Veri kaynağı",'<p>Kurulum · '+esc(state.store)+'</p><p>Seçili bağlantı · '+esc(state.source)+'</p>'+
     '<p>Yerel dosya için proje altındaki <code>.local/orders.csv</code> dosyasını hazırlayın ve AgentGate’i yeniden başlatın. İlk satır <code>id,status</code> olmalı. Yalnızca iki sütun kullanın.</p>'+
     '<p>WooCommerce için güvenli sunucu ayarlarını kurulum kılavuzundan uygulayın. Anahtarları bu alana yazmayın.</p>'+
     '<small>Bağlantının seçilmesi mağazanın erişilebilir olduğunu göstermez. Son işlem durumlarını geçmişten kontrol edin.</small>')+
-    block("Acil kontrol",button("pause",state.paused?"Erişimi yeniden aç":"Tüm sorguları durdur","",state.paused?"":"danger"),
-      "Durdurma, açık işleri iptal eder ve yeni sipariş okumalarını engeller.")
+    block("Acil kontrol",button("pause",state.paused?"Erişimi yeniden aç":"Tüm işlemleri durdur","",state.paused?"":"danger"),
+      "Durdurma, açık işleri iptal eder ve tüm yeni araç isteklerini engeller.")
 }
 function health(){
   const o=state.operations
@@ -187,7 +188,7 @@ function health(){
     "Son başarılı sorgu tüm geçmişte aranır. Diğer ölçümler son 24 saati kapsar. Kaynak süresi son 1.000 ölçümden hesaplanır.")+
     block("Hata nedenleri",table(["Neden","Adet"],Object.entries(o.errors).map(([code,n])=>[esc(messages[code]||code),n])))
 }
-const pages = {merchant:["Mağaza",merchant],metrics:["Analiz",()=>'<div id="liveActivity">'+metrics()+'</div>'],alerts:["Bildirimler",()=>'<div id="liveFeed">'+alertsPage()+'</div>'],reports:["Raporlar",reportsPage],health:["Sistem sağlığı",health],home:["Genel bakış",home],inbox:["Onay kutusu",()=>block("Açık talepler",jobs(state.pending))],
+const pages = {tools:["Araç yetkileri",toolPanel],merchant:["Mağaza",merchant],metrics:["Analiz",()=>'<div id="liveActivity">'+metrics()+'</div>'],alerts:["Bildirimler",()=>'<div id="liveFeed">'+alertsPage()+'</div>'],reports:["Raporlar",reportsPage],health:["Sistem sağlığı",health],home:["Genel bakış",home],inbox:["Onay kutusu",()=>block("Açık talepler",jobs(state.pending))],
   history:["İşlemler",history],team:["Kullanıcılar",team],agents:["Ajanlar",agents],assign:["Atamalar",assignments],
   policies:["Politikalar",policies],source:["Bağlantı",source],audit:["Denetim",audit]}
 const routes={admin:["home","history","team","agents","assign","policies","source","health","audit"],
@@ -196,12 +197,14 @@ function render(){
   const role=state.user.role
   const links=[...routes[role]]
   if(hasShop&&role==="admin")links.splice(1,0,"merchant")
+  if(state.tools?.length||state.grants?.length)links.splice(1,0,"tools")
+  if(state.source==="Kapalı"&&links.includes("assign"))links.splice(links.indexOf("assign"),1)
   if(role!=="support")links.splice(2,0,"metrics","alerts","reports")
   if(!links.includes(view))view=role==="reviewer"?"inbox":"home"
   $("shell").innerHTML='<div class="layout"><a class="skip" href="#main">İçeriğe geç</a><aside>'+brand+'<nav aria-label="Ana menü">'+links.map(id=>button("go",pages[id][0],id,id===view?"current":"navBtn")).join("")+
     '</nav><div class="profile"><strong>'+esc(state.user.name)+'</strong><small>'+roles[role]+'</small>'+button("logout","Çıkış yap")+'</div></aside><main id="main" tabindex="-1">'+
-    '<div class="top"><div><span class="eyebrow">'+esc(state.store)+' &nbsp; / &nbsp; '+esc(state.source)+'</span><h1 tabindex="-1">'+pages[view][0]+'</h1></div><div class="row">'+theme()+button("refresh","Yenile")+'</div></div>'+
-    (state.paused?'<p class="alert">İşletme erişimi durduruldu.</p>':state.source==="Kapalı"?'<p class="alert">Veri kaynağı henüz bağlı değil.</p>':"")+
+    '<div class="top"><div><span class="eyebrow">'+esc(state.store)+' &nbsp; / &nbsp; '+esc(state.source==="Kapalı"?"Ajan erişimi":state.source)+'</span><h1 tabindex="-1">'+pages[view][0]+'</h1></div><div class="row">'+theme()+button("refresh","Yenile")+'</div></div>'+
+    (state.paused?'<p class="alert">İşletme erişimi durduruldu.</p>':state.source==="Kapalı"&&!state.tools?.length&&state.user.role==="admin"?'<p class="alert">Veri kaynağı henüz bağlı değil.</p>':"")+
     (view==="home"?'<small>Son 24 saat · Açık talepler güncel</small>':"")+pages[view][1]()+'</main></div>'
   badge()
   document.querySelector("nav .current")?.setAttribute("aria-current","page")
@@ -229,27 +232,31 @@ const secretView=(title,token,info)=>dialog(title,'<p>'+esc(info)+'</p><textarea
 function describe(job){
   let html='<p>'+pill(job.decision)+" "+pill(job.stage)+'</p><p>'+esc(messages[job.code]||job.code)+'</p>'+
     '<p>İşlem <code>'+esc(job.id)+'</code></p><p>'+fmt(job.created)+' · Politika v'+job.policy+'</p>'
-  if(job.result){
+  const order=job.tool==="orders.get_status"
+  if(!order)html+='<p>Araç <code>'+esc(job.tool)+'</code></p>'+(job.risk?.resource?'<p>Hedef <strong>'+esc(job.risk.resource)+'</strong></p>':"")
+  if(job.result&&!order){
+    html='<pre class="toolResult">'+esc(job.result.text??JSON.stringify(job.result,null,2))+'</pre>'+html
+  }else if(job.result){
     const r=job.result
     html='<div class="answer"><small>Sipariş #'+r.id+'</small><h2>'+esc(r.status)+'</h2><p>'+esc(r.source)+' · '+fmt(r.checked)+'</p></div>'+html
   } else if(job.stage==="SUCCESS"){
-    html+='<p>Gizlilik için sipariş bilgisi saklanmadı. Güncel durum için yeni bir sorgu yapın.</p>'
+    html+='<p>Geçmişte işlem sonucu saklanmaz.</p>'
   }
   html+=riskDetail(job)
   if(job.risk?.shadow)html+='<p>Gölge model · '+esc(job.risk.shadow.version)+' · '+esc(job.risk.shadow.score)+' · Kararı etkilemedi.</p>'
-  if(job.features)html+='<p>Son 10 dakikada '+job.features.calls_600+' önceki istek, bu taleple '+job.features.distinct_600+' farklı sipariş.</p>'
+  if(job.features)html+='<p>Son 10 dakikada '+job.features.calls_600+' önceki istek, bu taleple '+job.features.distinct_600+' farklı kaynak.</p>'
   if(job.expires && ["WAITING","READY"].includes(job.stage)){
-    html+='<p>'+person(job.user)+' · Tek sipariş durumu · '+fmt(job.expires)+' son</p>'
+    html+='<p>'+person(job.user)+' · '+esc(job.tool)+' · '+fmt(job.expires)+' son</p>'
     if(job.reviewer)html+='<p>İnceleme sorumlusu · '+person(job.reviewer)+'</p>'
     if(job.expires<=Date.now()/1000)html+=empty("Süresi doldu.")
     else if(job.stage==="WAITING" && state.user.role==="admin"){
       const people=state.users.filter(u=>u.active&&!u.pending&&u.role==="reviewer")
       html+=people.length?form("reviewOwner",field("İncelemeyi ata",select("reviewer",people.map(p=>option(p.id,p.name)).join(""))),"Sorumluyu kaydet"):empty("Önce bir onay sorumlusu davet edin.")
     }else if(job.stage==="WAITING" && state.user.role==="reviewer" && (!job.reviewer||job.reviewer===state.user.id)){
-      html+='<p>Çalışanın atamasını ve iş gereksinimini bağımsız olarak doğrulayın. Yalnızca atanan çalışana durum bilgisi teslim edilebilir.</p>'+
+      html+='<p>Onaylamadan önce işlemi, kaynağı ve çalışanın görevini kontrol edin.</p>'+
         button("review","Doğruladım, onayla",job.id,"")+button("reject","Doğrulanamadı, reddet",job.id,"danger")
     }else if(job.stage==="READY" && job.user===state.user.id){
-      html+=button("execute","Güncel durumu getir",job.id,"")
+      html+=button("execute",order?"Güncel durumu getir":"Onaylanan işlemi çalıştır",job.id,"")
     }
   }
   if(job.user===state.user.id)html+='<p>Atama <code>'+esc(job.assignment)+'</code></p><p>Ajan <code>'+esc(job.agent)+'</code></p>'
@@ -266,11 +273,12 @@ function describe(job){
       option("UNSURE","Yetersiz bilgi")+option("EXPECTED","Beklenen iş")+option("REVIEW","İnceleme gerekli")+
       option("TECHNICAL","Teknik sorun")+option("CONFIRMED","Uygunsuz erişim doğrulandı"))),"Kaydet")
   }
-  dialog("Sipariş durumu",html)
+  dialog(order?"Sipariş durumu":"Araç isteği",html)
 }
 let filters=""
 let draft=null, viewing=null
 async function act(action,id){
+  if(action.startsWith("grant"))return toolAction(action,id)
   if(action.startsWith("shop"))return shopAction(action,id)
   if(action==="seen"){await api("insights/ack",{cursor:+id});return refresh()}
   if(action==="agentView"){activityFilter={agent:id,user:"",hours:activityFilter.hours};return refresh()}
@@ -328,6 +336,7 @@ async function act(action,id){
 }
 async function submit(formEl){
   const data=Object.fromEntries(new FormData(formEl))
+  if(formEl.id==="grantForm")return saveGrant(data)
   if(formEl.id.startsWith("shop"))return shopSubmit(formEl.id,data)
   if(formEl.id==="activityFilter"){activityFilter=data;return refresh()}
   if(formEl.id==="login"){

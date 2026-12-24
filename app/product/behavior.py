@@ -144,7 +144,7 @@ def control(features, policy):
         )
     if features["distinct_600"] > policy.max_orders:
         return Control(
-            "BLOCK", "ORDER_LIMIT", "Sipariş erişim sınırı doldu.", 95, "CRITICAL"
+            "BLOCK", "ORDER_LIMIT", "Farklı kaynak sınırı doldu.", 95, "CRITICAL"
         )
     if features["distinct_600"] >= policy.review_at:
         return Control(
@@ -158,7 +158,7 @@ def control(features, policy):
         return Control(
             "MONITOR",
             "VOLUME_MONITOR",
-            "Yoğun sipariş erişimi izlemeye alındı.",
+            "Yoğun kaynak erişimi izlemeye alındı.",
             35,
             "MEDIUM",
         )

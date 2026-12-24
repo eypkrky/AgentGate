@@ -7,6 +7,7 @@ from pydantic import Field
 from sqlalchemy import func
 
 from app.core.security import generate_api_key, hash_api_key
+from app.services.decisions import ORDER
 
 from .auth import Body, admin, human, session
 from .behavior import control
@@ -16,6 +17,7 @@ from .shop import SHOP, Purchase
 from .store import (
     Assignment,
     Event,
+    Grant,
     Installation,
     Job,
     Login,
@@ -26,6 +28,7 @@ from .store import (
     lock,
     now,
 )
+from .tools import NAME, ORDER_STATUS
 
 router = APIRouter(prefix="/v1")
 
@@ -44,6 +47,14 @@ class AssignmentInput(Body):
     user: str = Field(pattern="^[a-f0-9]{32}$")
     order_id: int = Field(ge=1, le=2147483647)
     hours: int = Field(ge=1, le=168, default=8)
+
+
+class GrantInput(Body):
+    agent: str = Field(pattern="^[a-f0-9]{32}$")
+    tool: str = Field(pattern=NAME)
+    resource: str = Field(min_length=1, max_length=120)
+    hours: int = Field(default=1, ge=1, le=168)
+    review: bool = False
 
 
 class Limits(Body):
@@ -108,6 +119,7 @@ def suspend_user(user_id: str, actor=Depends(admin), db=Depends(session)):
     user.active = False
     user.invitation = None
     db.query(Login).filter_by(user=user_id).delete()
+    db.query(Grant).filter_by(user=user_id).update({"active": False})
     db.query(Worker).filter_by(owner=user_id).update({"active": False, "digest": None})
     cancel(
         db, actor, "USER_DISABLED", (Job.user == user.id) | (Job.reviewer == user.id)
@@ -148,6 +160,8 @@ def change_worker(
         raise HTTPException(409, "Önce ajanı etkinleştirin.")
     worker.generation += 1
     worker.active = operation != "suspend"
+    if not worker.active:
+        db.query(Grant).filter_by(agent=worker.id).update({"active": False})
     worker.expiry = now() + 90 * 86400
     token = generate_api_key() if operation == "rotate" else None
     worker.digest = hash_api_key(token) if token else None
@@ -156,6 +170,70 @@ def change_worker(
     audit(db, actor.user, "AGENT_" + operation.upper(), worker.id)
     db.commit()
     return {"active": worker.active, "key": token}
+
+
+@router.post("/grants")
+def issue_grant(
+    data: GrantInput, request: Request, actor=Depends(admin), db=Depends(session)
+):
+    config = lock(db)
+    agent = db.get(Worker, data.agent)
+    if not agent or not agent.active or agent.expiry <= now():
+        raise HTTPException(422, "Etkin bir ajan gerekli.")
+    support(db, agent.owner)
+    tool = request.app.state.registry.tools.get(data.tool)
+    review = data.review or bool(tool and tool.minimum.action == "APPROVAL")
+    action = request.app.state.registry.bind(
+        data.tool, config.store, data.resource, review
+    )
+    if not action or data.tool == ORDER_STATUS or action.tool.minimum.action == "BLOCK":
+        raise HTTPException(422, "Araç veya kaynak geçerli değil.")
+    active = (
+        db.query(Grant)
+        .filter_by(agent=agent.id, tool=data.tool, resource=data.resource, active=True)
+        .filter(Grant.expiry > now())
+        .first()
+    )
+    if active:
+        raise HTTPException(
+            409, "Bu kaynak için etkin yetki var. Önce mevcut yetkiyi kaldırın."
+        )
+    grant = Grant(
+        user=agent.owner,
+        agent=agent.id,
+        tool=data.tool,
+        resource=data.resource,
+        target=action.target,
+        store=config.store,
+        review=review,
+        expiry=min(now() + data.hours * 3600, agent.expiry),
+    )
+    db.add(grant)
+    db.flush()
+    audit(
+        db,
+        actor.user,
+        "GRANT_CREATED",
+        grant.id,
+        agent=agent.id,
+        tool=grant.tool,
+        expiry=grant.expiry,
+    )
+    db.commit()
+    return {"id": grant.id, "expiry": grant.expiry}
+
+
+@router.post("/grants/{grant_id}/revoke")
+def revoke_grant(grant_id: str, actor=Depends(admin), db=Depends(session)):
+    lock(db)
+    grant = db.get(Grant, grant_id)
+    if not grant:
+        raise HTTPException(404, "Araç yetkisi bulunamadı.")
+    grant.active = False
+    cancel(db, actor, "GRANT_REVOKED", Job.assignment == grant.id)
+    audit(db, actor.user, "GRANT_REVOKED", grant.id)
+    db.commit()
+    return {"active": False}
 
 
 @router.post("/assignments")
@@ -218,9 +296,7 @@ def policy(
     db=Depends(session),
 ):
     if not data.monitor_at < data.review_at <= data.max_orders <= data.max_calls:
-        raise HTTPException(
-            422, "İzleme < onay ≤ sipariş sınırı ≤ istek sınırı olmalı."
-        )
+        raise HTTPException(422, "İzleme < onay ≤ kaynak sınırı ≤ istek sınırı olmalı.")
     config = lock(db)
     if data.version != config.policy:
         raise HTTPException(409, "Kural değişti. Önce güncelleyin.")
@@ -247,6 +323,8 @@ def policy(
                 control(job.features, current).action,
                 control(job.features, data).action,
             )
+            minimum = (job.risk or {}).get("minimum", "ALLOW")
+            old, new = (max((v, minimum), key=ORDER.index) for v in (old, new))
             result["evaluated"] += 1
             result["changed"] += old != new
             result["new_blocks"] += old != new and new == "BLOCK"
@@ -285,6 +363,35 @@ def state(
         "policy": policy_view(db.get(Policy, config.policy)),
     }
     if actor.role in ("admin", "support"):
+        registry = request.app.state.registry
+        if actor.role == "admin":
+            data["folder_name"] = getattr(request.app.state, "folder_name", None)
+        data["tools"] = [
+            {
+                "name": t.name,
+                "title": t.title,
+                "minimum": t.minimum.action,
+                "hint": t.hint,
+            }
+            for t in registry.tools.values()
+            if t.name != ORDER_STATUS
+        ]
+        grants = db.query(Grant).filter(
+            Grant.active.is_(True), Grant.expiry > now(), Grant.store == config.store
+        )
+        if actor.role == "support":
+            grants = grants.filter_by(user=user.id)
+        data["grants"] = [
+            {
+                "id": g.id,
+                "agent": g.agent,
+                "tool": g.tool,
+                "resource": g.resource,
+                "expiry": g.expiry,
+                "review": g.review,
+            }
+            for g in grants.order_by(Grant.expiry.desc()).limit(200)
+        ]
         agents = db.query(Worker)
         assignments = db.query(Assignment).filter(
             Assignment.active.is_(True), Assignment.expiry > now()

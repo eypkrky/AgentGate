@@ -15,6 +15,7 @@ from .source import Orders
 from .store import (
     Assignment,
     Event,
+    Grant,
     Installation,
     Job,
     Login,
@@ -39,6 +40,7 @@ def maintain(db):
     db.query(Job).filter(Job.created < t - 30 * 86400).update(
         {"features": None, "target": "", "signature": ""}
     )
+    db.query(Grant).filter(Grant.expiry < t - 86400).delete()
     db.query(Assignment).filter(Assignment.expiry < t - 86400).delete()
     db.query(Job).filter(Job.created < t - 90 * 86400).delete()
     db.query(Event).filter(Event.created < t - 90 * 86400).delete()
@@ -161,7 +163,25 @@ def main(sandbox=None):
             != "http://127.0.0.1:8765"
         ):
             raise SystemExit("Yerel mod yalnızca 127.0.0.1 üzerinde çalışır.")
-        app = create_app(sessions, source, sandbox=sandbox)
+        tools = ()
+        directory = None
+        if (
+            not sandbox
+            and os.getenv("AGENTGATE_DESKTOP") == "1"
+            and engine.dialect.name == "sqlite"
+            and engine.url.database not in (None, ":memory:", "")
+        ):
+            from pathlib import Path
+
+            from .desktop import local_tools
+
+            db_path = Path(engine.url.database).resolve()
+            directory = db_path.with_name(db_path.name + ".files")
+            tools = local_tools(directory)
+            print("Ajanların dosya alanı", directory)
+        app = create_app(sessions, source, sandbox=sandbox, tools=tools)
+        if directory:
+            app.state.folder_name = directory.name
         address = "http://127.0.0.1:8765"
         if source.store == "kiyi":
             print("Kıyı Kahve ·", address + "/shop/")

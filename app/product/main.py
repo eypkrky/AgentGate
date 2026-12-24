@@ -18,7 +18,7 @@ from .store import Installation, connect
 from .tools import Registry, order_tool
 
 
-def create_app(sessions=None, source=None, plan=None, *, sandbox=None):
+def create_app(sessions=None, source=None, plan=None, *, sandbox=None, tools=()):
     sessions = sessions or connect()
     source = source or Orders.configured()
     origin = os.environ.get("AGENTGATE_ORIGIN", "http://127.0.0.1:8765")
@@ -51,7 +51,7 @@ def create_app(sessions=None, source=None, plan=None, *, sandbox=None):
         redoc_url=None,
     )
     app.state.sessions, app.state.source = sessions, source
-    app.state.registry = Registry([order_tool(lambda: app.state.source)])
+    app.state.registry = Registry([order_tool(lambda: app.state.source), *tools])
     app.state.sandbox = sandbox
     if sandbox and not isinstance(source, shop.PickupSource):
         raise ValueError("Ödeme testi yalnızca Kıyı mağazası içindir.")

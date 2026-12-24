@@ -94,6 +94,21 @@ class Assignment(Base):
     active = Column(Boolean, default=True, nullable=False)
 
 
+class Grant(Base):
+    __tablename__ = "tool_grants"
+    __table_args__ = (Index("grant_owner_expiry", "user", "expiry"),)
+    id = Column(String, primary_key=True, default=uid)
+    user = Column(ForeignKey("users.id"), nullable=False)
+    agent = Column(ForeignKey("workers.id"), nullable=False)
+    store = Column(String, nullable=False)
+    tool = Column(String(80), nullable=False)
+    resource = Column(String(120), nullable=False)
+    target = Column(String(64), nullable=False)
+    review = Column(Boolean, nullable=False)
+    expiry = Column(Integer, nullable=False)
+    active = Column(Boolean, nullable=False, default=True)
+
+
 class Job(Base):
     __tablename__ = "jobs"
     __table_args__ = (

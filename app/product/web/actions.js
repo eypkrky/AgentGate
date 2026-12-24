@@ -1,0 +1,73 @@
+"use strict"
+
+function toolOverview(){
+ const admin=state.user.role==="admin"
+ const count=state.grants.length
+ const label=admin?"Araç yetkilerini yönet":"Araçları aç"
+ return block("Ajan araçları",'<div class="row">'+pill("SUCCESS",state.tools.length+" araç")+
+  pill("MONITOR",count+" etkin yetki")+button("go",label,"tools","")+'</div>',
+  admin?"Her ajana ihtiyacı olan işlem ve kaynak için süreli erişim verin.":
+  "Ajanınız için tanımlanmış bir işlemi seçin. Yetki ve kota çalıştırmadan önce denetlenir.")
+}
+
+function toolPanel(){
+ const admin=state.user.role==="admin"
+ const active=state.agents.filter(a=>a.active&&a.expiry>Date.now()/1000)
+ const cards=state.tools.map(t=>'<section><code>'+esc(t.name)+'</code><h2>'+esc(t.title)+'</h2>'+
+  '<p>En düşük denetim düzeyi</p>'+pill(t.minimum)+
+  (admin&&active.length?button("grantAdd","Yetki ver",t.name,""):"")+'</section>').join("")
+ const note=admin&&!active.length?block("Önce bir ajan ekleyin",
+  button("go","Kullanıcılar","team")+button("go","Ajanlar","agents"),
+  "Bir destek hesabı davet edin. Ardından çalışanı bir ajana bağlayın."):""
+ const folder=admin&&state.folder_name?'<p>Dosya alanı <code>'+esc(state.folder_name)+
+  '</code> · Tam yol açık terminalde görünür. İlk deneme için <code>ornek.txt</code> kullanabilirsiniz.</p>':""
+ const rows=state.grants.map(g=>{
+  const agent=active.find(a=>a.id===g.agent)
+  const tool=state.tools.find(t=>t.name===g.tool)
+  const access=tool&&agent?pill(g.review?"APPROVAL":tool.minimum):pill("BLOCK","Kapalı")
+  return [esc(agent?.name||"Pasif ajan"),'<code>'+esc(g.tool)+'</code><small class="toolRef">'+esc(g.resource)+'</small>',access,fmt(g.expiry),
+   button("grantInfo","Ayrıntı",g.id)+(admin?button("grantRemove","Geri al",g.id,"danger"):
+    agent&&tool?button("grantRun",g.review?"Onay iste":"Çalıştır",g.id,""):"")]
+ })
+ return note+'<div class="toolCatalog">'+cards+'</div>'+folder+
+  block("Etkin yetkiler",rows.length?table(["Ajan","Araç ve kaynak","Denetim","Bitiş","İşlem"],rows):
+    empty(admin?"Bir araç seçip ilk yetkiyi verin.":"Henüz size atanmış bir araç yetkisi yok."),
+    "Yalnızca AgentGate üzerinden gönderilen işlemler denetlenir. Kayıtlı olmayan araçlar engellenir.")
+}
+
+async function toolAction(action,id){
+ if(action==="grantAdd"){
+  const tool=state.tools.find(t=>t.name===id)
+  const agents=state.agents.filter(a=>a.active&&a.expiry>Date.now()/1000)
+  const target=tool.options?.length?select("resource",tool.options.map(n=>option(n,n)).join("")):
+    entry("resource",tool.hint,"text",'maxlength="120" autocomplete="off"')
+  const review=tool.minimum==="APPROVAL"?'<p>Her istekte ayrı kişi onayı gerekir.</p>':
+    field("Her çalıştırmada onay iste",'<input class="checkInput" name="review" type="checkbox">')
+  return dialog(tool.title,form("grantForm",'<input type="hidden" name="tool" value="'+esc(tool.name)+'">'+
+    field("Ajan ve sahibi",select("agent",agents.map(a=>option(a.id,a.name+" · "+(state.users.find(u=>u.id===a.owner)?.name||""))).join("")))+
+    field("İzin verilen kaynak",target)+
+    (tool.name==="files.read"?"<small>Dosya alanındaki tek bir UTF-8 metni seçin. Adında yalnızca İngilizce harf, rakam, alt çizgi ve tire kullanın. Uzantı .txt veya .md, boyut en fazla 64 KiB.</small>":"")+
+    field("Süre (saat)",entry("hours","","number",'value="1" min="1" max="168"'))+review,"Yetkiyi kaydet"))
+ }
+ const g=state.grants.find(x=>x.id===id)
+ if(!g)throw Error("Yetki bulunamadı. Listeyi yenileyin.")
+ if(action==="grantInfo")return dialog("Araç yetkisi",'<strong>'+esc(g.tool)+'</strong> · '+esc(g.resource)+
+  '<p>Ajan kimliği <code class="toolRef">'+esc(g.agent)+'</code></p><p>Atama kimliği <code class="toolRef">'+esc(g.id)+'</code></p><small>Bitiş · '+fmt(g.expiry)+'</small>')
+ if(action==="grantRemove"){
+  if(!confirm("Bu yetki geri alınacak ve açık istekleri iptal edilecek. Devam edilsin mi?"))return
+  await api("grants/"+id+"/revoke",{})
+  await refresh()
+  return toast("Yetki geri alındı.")
+ }
+ if(action==="grantRun"){
+  const job=await api("requests",{agent:g.agent,assignment:g.id,tool:g.tool},{"Idempotency-Key":crypto.randomUUID()})
+  return showResult(job)
+ }
+}
+
+async function saveGrant(data){
+ await api("grants",{...data,hours:Number(data.hours),review:data.review==="on"})
+ $("detail").close()
+ await refresh()
+ toast("Araç yetkisi kaydedildi.")
+}
