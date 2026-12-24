@@ -1,0 +1,399 @@
+"use strict"
+const $ = id => document.getElementById(id)
+const esc = raw => String(raw ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c])
+const fmt = t => new Date(t * 1000).toLocaleString("tr-TR",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})
+const roles = {admin:"Yönetici",support:"Destek",auditor:"Denetçi",reviewer:"Onay sorumlusu"}
+const status = {SANDBOX_RESULT:"iyzico test sonucu",SHOP_RESUME:"Sipariş alımı açıldı",SHOP_PAUSE:"Sipariş alımı durdu",RISK_ALERT:"Risk uyarısı",SHOP_ORDER:"Sipariş güncellendi",SHOP_OPEN:"Mağaza açıldı",PRODUCT_SAVED:"Ürün kaydedildi",WAITING:"Onay bekliyor",READY:"Onaylandı",REJECTED:"Reddedildi",BLOCKED:"Engellendi",
+  RUNNING:"Kaynak sorgulanıyor",PLANNING:"Değerlendiriliyor",SUCCESS:"Tamamlandı",CANCELLED:"İptal edildi",
+  FAILED:"Hata",UNKNOWN:"Sonuç belirsiz",EXPIRED:"Süresi doldu",ALLOW:"İzin verildi",MONITOR:"İzleniyor",
+  APPROVAL:"Onay gerekli",BLOCK:"Engellendi",DECIDED:"Karar kaydedildi",SOURCE_STARTED:"Kaynağa iletildi",
+  REVIEW_REQUESTED:"Onay istendi",REVIEW_ASSIGNED:"İnceleme atandı",APPROVED:"Onaylandı",LABEL:"Etiketlendi",ASSIGNED:"Atama yapıldı",RECEIVED:"Tarayıcı sonucu aldı",RESTORED:"Yedekten açıldı",SSO_LINKED:"Kurumsal hesap bağlandı",SHADOW_EVALUATED:"Gölge analiz",
+  AGENT_SUSPEND:"Ajan durduruldu",AGENT_RESUME:"Ajan açıldı",AGENT_ROTATE:"Anahtar yenilendi",
+  WORKER_CREATED:"Ajan oluşturuldu",INSTALL:"Kurulum",LOGIN:"Giriş",LOGOUT:"Çıkış",USER_DISABLED:"Hesap kapatıldı",
+  PAUSED:"Erişim durdu",RESUMED:"Erişim açıldı",REVOKED:"Atama iptal edildi",POLICY:"Politika yayımlandı",
+  ACTIVATED:"Hesap açıldı",INVITE:"Davet oluşturuldu",DELEGATED:"Yetki devredildi"}
+const messages = {UNUSUAL_VOLUME:"İstek hacmi çalışanın olağan seviyesinin üzerinde.",QUOTA_CHANGED:"Güncel kota işlemi durdurdu.",
+  PERMITTED:"Görev, yetki ve kota doğrulandı.",POLICY_DENIED:"Yetki veya atama geçerli değil.",
+  VOLUME_REVIEW:"Yoğun erişim nedeniyle ikinci kişi onayı gerekiyor.",VOLUME_MONITOR:"Yoğun erişim izlemeye alındı.",
+  BEHAVIOR_MONITOR:"Son işlemlerde birden fazla yetki reddi var.",RATE_LIMIT:"İstek sınırı doldu.",
+  ORDER_LIMIT:"Sipariş erişim sınırı doldu.",NO_SOURCE:"Veri kaynağı bağlı değil. Yöneticiyle görüşün.",
+  SOURCE_AUTH:"Kaynak izni doğrulanamadı.",SOURCE_BUSY:"Mağaza meşgul. Daha sonra yeniden deneyin.",SOURCE_DOWN:"Mağaza bağlantısı kesildi.",
+  SOURCE_INVALID:"Sipariş kaydı doğrulanamadı.",SOURCE_TIMEOUT:"Mağaza zamanında yanıt vermedi.",
+  SOURCE_ERROR:"Sipariş durumu doğrulanamadı.",CLARIFY:"Sipariş numarası yazmadan seçili kaydın durumunu sorun.",
+  UNSUPPORTED:"Bu ajan yalnızca seçili siparişin durumunu sorgulayabilir.",
+  MODEL_UNAVAILABLE:"Modelden yanıt alınamadı. Komut alanını boş bırakarak doğrudan sorgulayabilirsiniz.",
+  POLICY_CHANGED:"İşlem sırasında politika değişti.",AGENT_CHANGED:"Ajan yetkisi güncellendi.",
+  ASSIGNMENT_REVOKED:"Atama iptal edildi.",ACCESS_CHANGED:"Süre veya yetki değişti.",PAUSED:"Erişim durduruldu."}
+const mark = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 3L35 9V20Q34 30 20 37Q6 30 5 20V9Z" fill="none" stroke="currentColor" stroke-width="3"/><path d="M12 25L20 12L28 25M16 21H24" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/></svg>'
+const brand = '<div class="brand">'+mark+'AgentGate</div>'
+const pill = (code,label) => '<span class="pill '+esc(code)+'">'+esc(label||status[code]||code)+'</span>'
+const button = (action,label,id="",cls="ghost") => '<button type="button" class="'+cls+'" data-act="'+action+'" data-id="'+esc(id)+'">'+esc(label)+'</button>'
+const option = (id,label) => '<option value="'+esc(id)+'">'+esc(label)+'</option>'
+const empty = text => '<p class="empty">'+esc(text)+'</p>'
+const field = (title,html) => '<label>'+title+html+'</label>'
+const entry = (name,placeholder="",type="text",attrs="") => '<input type="'+type+'" name="'+name+'" placeholder="'+esc(placeholder)+'" '+attrs+' required>'
+const select = (name,values) => '<select name="'+name+'" required>'+values+'</select>'
+const block = (title,html,sub="") => '<section><h2>'+title+'</h2>'+(sub?'<p>'+sub+'</p>':"")+html+'</section>'
+const form = (id,html,label) => '<form id="'+id+'">'+html+'<button>'+label+'</button></form>'
+const table = (headers,rows) => rows.length ? '<div class="scroll" tabindex="0" role="region" aria-label="Tablo · '+esc(headers[0])+'"><table><thead><tr>'+headers.map(h=>'<th>'+h+'</th>').join("")+'</tr></thead><tbody>'+rows.map(cells=>'<tr>'+cells.map(c=>'<td>'+c+'</td>').join("")+'</tr>').join("")+'</tbody></table></div>' : empty("Henüz kayıt yok.")
+let hasShop=false
+let state, view="", offset=0, working=false, timer, inviteMode=false, oidc=false
+try { document.documentElement.dataset.theme = localStorage.getItem("ag-theme") || "dark" } catch {}
+const theme = () => button("theme",document.documentElement.dataset.theme==="dark"?"Açık tema":"Koyu tema")
+const person = id => esc(state.users?.find(u=>u.id===id)?.name || (state.user.id===id?state.user.name:id.slice(0,8)))
+function toast(message){
+  $("toast").textContent=message
+  $("toast").hidden=false
+  clearTimeout(timer)
+  timer=setTimeout(()=>$("toast").hidden=true,6000)
+}
+function dialog(title,html){
+  $("contents").innerHTML='<h2 id="dialog-title">'+esc(title)+'</h2>'+html
+  if (!$("detail").open) $("detail").showModal()
+}
+$("detail").onclose=()=>{
+  $("contents").replaceChildren()
+  if(document.activeElement===document.body)document.querySelector("main h1")?.focus({preventScroll:true})
+}
+async function api(path,data,headers={}){
+  const res=await fetch("/v1/"+path,{method:data===undefined?"GET":"POST",
+    headers:{"Content-Type":"application/json","X-AgentGate":"1",...headers},
+    body:data===undefined?undefined:JSON.stringify(data)})
+  const body=await res.json()
+  if(res.status===401 && state){reset();throw Error("Oturum sona erdi. Tekrar giriş yapın.")}
+  if(!res.ok && !body.stage)throw Error(body.detail || "İşlem tamamlanamadı.")
+  return body
+}
+function reset(){
+  clearPrivate()
+  state=null
+  filters=""
+  draft=null
+  viewing=null
+  inviteMode=false
+  view=""
+  offset=0
+  $("detail").close()
+  login()
+}
+function login(){
+  $("shell").innerHTML='<main class="login"><div class="top">'+brand+theme()+'</div><div class="welcome"><div class="pitch"><span class="eyebrow">AJAN ERİŞİM MERKEZİ</span><h1>Her işlem için<br>doğru yetki.</h1><p>Atanmış siparişleri sorgulayın, erişim taleplerini inceleyin ve kararları tek bir yerden takip edin.</p>'+(hasShop?linkShop:"")+'</div>'+
+    (oidc?block("Kurumsal oturum",'<a href="/v1/oidc/start" class="sso">Kurum hesabıyla giriş yap →</a>'):
+    block(inviteMode?"Davetini etkinleştir":"Hesabına giriş yap", form("login",
+    field("Kullanıcı adı",entry("name","kullanici","text",'autocomplete="username" maxlength="48"'))+
+    (inviteMode?field("Davet kodu",entry("token","","password",'autocomplete="off"')):"")+
+    field(inviteMode?"Yeni parola":"Parola",entry("password","En az 12 karakter","password",'minlength="12" maxlength="128" autocomplete="'+(inviteMode?"new":"current")+'-password"')),
+    inviteMode?"Hesabı etkinleştir":"Giriş yap →")+button("inviteMode",inviteMode?"Giriş ekranına dön":"Davet kodum var","","link")))+'</div></main>'
+}
+function overview(){
+  const counts=state.counts
+  const metrics=[["Toplam istek",Object.values(counts).reduce((a,b)=>a+b,0)],["Tamamlandı",counts.SUCCESS||0],
+    ["Engellendi",counts.BLOCKED||0],["Bekleyen",state.pending.length]]
+  return '<div class="metrics">'+metrics.map(([title,n])=>'<section><small>'+title+'</small><strong>'+n+'</strong></section>').join("")+'</div>'
+}
+function jobs(rows){
+  return table(["Zaman","Talep","İsteyen","Karar","Durum",""],rows.map(j=>[
+    fmt(j.created),'<code>'+esc(j.id.slice(0,8))+'</code>',person(j.user),pill(j.decision),pill(j.stage),
+    button("detail","İncele",j.id)]))
+}
+function home(){
+  const admin=state.user.role==="admin"
+  let content = overview()
+  if(admin&&hasShop) content+=block("Kıyı Kahve",'<div class="row">'+linkShop+button("go","Siparişleri ve stoğu yönet","merchant","")+'</div>',"Sipariş oluşturun, destek çalışanı atayın ve durum değişikliklerini izleyin.")
+  if(admin){
+    const n=state.users.some(u=>u.role==="support" && u.active)
+    const steps=[[n,"Destek çalışanı davet et","team"],[state.agents.length,"Kişiye bir ajan bağla","agents"],
+      [state.assignments.length,"Sipariş ata","assign"],[state.source!=="Kapalı","Veri kaynağı seç","source"]]
+    content+=block("Kurulum adımları",'<div class="steps">'+steps.map(([done,title,target],i)=>button("go",(done?"✓ ":i+1+" · ")+title,target,done?"ok":"ghost")).join("")+'</div>',"Hazır adımlar yeşil görünür. Kaynak erişimini ilk sorguda doğrulayın.")
+  }
+  if(state.user.role==="support"){
+    const options=state.agents.filter(a=>a.active&&a.expiry>Date.now()/1000)
+    content+=block("Sipariş durumunu sorgula",state.assignments.length&&options.length?
+      form("run",'<div class="columns">'+field("Görev",select("assignment",state.assignments.map(a=>option(a.id,"Sipariş #"+a.order_id+" · "+fmt(a.expiry)+" son")).join("")))+
+      field("Ajan",select("agent",options.map(a=>option(a.id,a.name)).join("")))+'</div>'+
+      field("Türkçe komut · İsteğe bağlı",'<input name="task" maxlength="250" placeholder="Bu sipariş hangi aşamada?">')+
+      '<small>Komut girerseniz seçilen model kullanılır. Kişisel bilgi yazmayın. Doğrudan sorgu için boş bırakın.</small>'+field("Model profili",select("profile",state.models.map(m=>option(m.id,(m.id==="default"?"Varsayılan":m.id)+(m.local?" · Yerel":" · Harici"))).join(""))),"Durumu doğrula"):
+      empty("Aktif atama ve ajan gerekiyor. Yöneticinizle görüşün."))
+  }
+  if(state.pending.length)content+=block("Açık talepler",jobs(state.pending))
+  return content+block("Son işlemler",jobs(state.jobs.slice(0,6)))
+}
+function team(){
+  return block("Yeni davet",form("invite",'<div class="columns">'+field("Kullanıcı adı",entry("name","ayse","text",'pattern="[a-z0-9][a-z0-9._\\-]{2,47}"'))+
+    field("Rol",select("role",["support","reviewer","auditor"].map(r=>option(r,roles[r])).join("")))+'</div>',"Davet oluştur"),
+    oidc?"Kurumsal hesaplar sunucuda link-oidc ile eşleştirilmelidir.":"Davet 30 dakika geçerlidir. Bekleyen kullanıcıya aynı ad ve rolle yeni kod oluşturabilirsiniz.")+
+    block("Üyeler",table(["Kullanıcı","Rol","Durum",""],state.users.map(u=>[esc(u.name),roles[u.role],
+      u.active?(u.pending?"Davetli":"Etkin"):"Kapalı",u.active&&u.role!=="admin"?button("disable","Kapat",u.id,"danger"):""])))
+}
+function owners(name){
+  return select(name,state.users.filter(u=>u.role==="support"&&u.active).map(u=>option(u.id,u.name)).join(""))
+}
+function agents(){
+  const admin=state.user.role==="admin"
+  return (admin?block("Ajan ekle",form("agent",'<div class="columns">'+field("Ad",entry("name","Destek ajanı"))+
+    field("Sahip",owners("owner"))+'</div>',"Ajanı ekle"),"Ajan yalnızca sahibine atanmış siparişleri okuyabilir."):"")+
+    block("Ajan erişimi",table(["Ajan","Sahip","Durum","Bitiş","İşlem"],state.agents.map(a=>[esc(a.name),person(a.owner),
+    pill(a.active?"SUCCESS":"BLOCKED",a.active?"Aktif":"Durduruldu"),fmt(a.expiry),
+    admin?(a.active?button("suspend","Durdur",a.id,"danger")+button("rotate",a.external?"Anahtarı yenile":"API anahtarı",a.id):button("resume","Aç",a.id)):
+      (a.active&&a.external?button("delegate","5 dk yetki ver",a.id):"—")])))
+}
+function assignments(){
+  return block("Sipariş ata",form("assign",'<div class="columns">'+field("Kullanıcı",owners("user"))+
+    field("Mağazadaki sipariş kimliği",entry("order_id","1842","number",'min="1" max="2147483647"'))+'</div>'+
+    field("Süre (saat)",entry("hours","","number",'min="1" max="168" value="8"')),"Atamayı kaydet"))+
+    block("Açık atamalar",table(["Sipariş","Kullanıcı","Bitiş",""],state.assignments.map(a=>[
+      "#"+a.order_id,person(a.user),fmt(a.expiry),button("revoke","Geri al",a.id,"danger")])))
+}
+function policies(){
+  const labels={monitor_at:"İzleme başlangıcı",review_at:"İnsan onayı",max_orders:"En fazla farklı sipariş",max_calls:"En fazla istek"}
+  return block("Erişim sınırları · v"+state.policy.version,form("policy",
+    '<div class="columns">'+Object.keys(labels).map(key=>field(labels[key],entry(key,"","number",'min="1" max="1000" value="'+state.policy[key]+'"'))).join("")+'</div>',"Etkiyi önizle"),
+    "Son 10 dakika için kullanıcı başına geçerlidir. Her yeni sürüm bekleyen işleri iptal eder.")+
+    block("Kural geçmişi",table(["Sürüm","İzleme","Onay","Sipariş","İstek",""],state.policies.map(p=>[
+      "v"+p.version,p.monitor_at,p.review_at,p.max_orders,p.max_calls,p.version!==state.policy.version?button("restore","Forma aktar",p.version):"Etkin"])))
+}
+function history(){
+  const params=new URLSearchParams(filters)
+  const filter=(name,items)=>'<select name="'+name+'">'+option("","Tümü")+items.map(item=>'<option value="'+item+'" '+(item===params.get(name)?"selected":"")+'>'+status[item]+'</option>').join("")+'</select>'
+  return block("İşlem geçmişi", form("filter",'<div class="columns">'+
+    field("Karar",filter("decision",["ALLOW","MONITOR","APPROVAL","BLOCK"]))+
+    field("Durum",filter("stage",["SUCCESS","WAITING","READY","BLOCKED","CANCELLED","REJECTED","FAILED","UNKNOWN","EXPIRED"]))+'</div>'+
+    field("İşlem kimliğinin ilk 8 veya daha fazla karakteri",'<input name="identifier" pattern="[a-f0-9]{8,32}" value="'+esc(params.get("identifier"))+'">'),"Filtrele")+
+    button("clear","Filtreleri temizle","","link")+jobs(state.jobs)+'<div class="row">'+(offset?button("back","← Önceki"):"")+
+    '<small>Sayfa '+(offset/30+1)+'</small>'+(state.jobs.length===30?button("more","Sonraki →"):"")+'</div>')
+}
+function audit(){
+  return block("Denetim kaydı",table(["Zaman","Olay","Kişi","Referans"],state.audit.map(e=>[
+    fmt(e.created),esc(status[e.kind]||e.kind),person(e.actor),'<code>'+esc(e.ref.slice(0,10))+'</code>'])),"En yeni 40 olay")
+}
+function source(){
+  if(hasShop)return block("Kıyı Kahve",linkShop,"Mağaza, sipariş ve stok verileri bu kuruluma bağlıdır. Durum sorgusu yalnız atanmış kayıt için çalışır.")+block("Acil kontrol",button("pause",state.paused?"Erişimi yeniden aç":"Tüm sorguları durdur","",state.paused?"":"danger"),"Bu ayar ajan sorgularını durdurur. Sipariş alımını ayrıca Mağaza bölümünden yönetebilirsiniz.")
+  return block("Veri kaynağı",'<p>Kurulum · '+esc(state.store)+'</p><p>Seçili bağlantı · '+esc(state.source)+'</p>'+
+    '<p>Yerel dosya için proje altındaki <code>.local/orders.csv</code> dosyasını hazırlayın ve AgentGate’i yeniden başlatın. İlk satır <code>id,status</code> olmalı. Yalnızca iki sütun kullanın.</p>'+
+    '<p>WooCommerce için güvenli sunucu ayarlarını kurulum kılavuzundan uygulayın. Anahtarları bu alana yazmayın.</p>'+
+    '<small>Bağlantının seçilmesi mağazanın erişilebilir olduğunu göstermez. Son işlem durumlarını geçmişten kontrol edin.</small>')+
+    block("Acil kontrol",button("pause",state.paused?"Erişimi yeniden aç":"Tüm sorguları durdur","",state.paused?"":"danger"),
+      "Durdurma, açık işleri iptal eder ve yeni sipariş okumalarını engeller.")
+}
+function health(){
+  const o=state.operations
+  const n=v=>v==null?"—":v+" ms"
+  return block("Hizmet durumu",table(["Gösterge","Değer"],[
+    ["Veritabanı",esc(o.engine)],["Sipariş bağlantısı",esc(o.source)],
+    ["Son başarılı sorgu",o.last_success?fmt(o.last_success):"Yok"],["Koruma beklemesi",o.retry_at>Date.now()/1000?fmt(o.retry_at)+" son":"Yok"],
+    ["Kaynak süresi · ortanca",n(o.p50)],["Kaynak süresi · %95",n(o.p95)],
+    ["Süre örnekleri",o.samples],["Hatalar",o.failures],["İncelenecek yarım işler",o.stuck+o.unknown],
+    ["Tarayıcının teslim aldığı sonuçlar",o.receipts]]),
+    "Son başarılı sorgu tüm geçmişte aranır. Diğer ölçümler son 24 saati kapsar. Kaynak süresi son 1.000 ölçümden hesaplanır.")+
+    block("Hata nedenleri",table(["Neden","Adet"],Object.entries(o.errors).map(([code,n])=>[esc(messages[code]||code),n])))
+}
+const pages = {merchant:["Mağaza",merchant],metrics:["Analiz",()=>'<div id="liveActivity">'+metrics()+'</div>'],alerts:["Bildirimler",()=>'<div id="liveFeed">'+alertsPage()+'</div>'],reports:["Raporlar",reportsPage],health:["Sistem sağlığı",health],home:["Genel bakış",home],inbox:["Onay kutusu",()=>block("Açık talepler",jobs(state.pending))],
+  history:["İşlemler",history],team:["Kullanıcılar",team],agents:["Ajanlar",agents],assign:["Atamalar",assignments],
+  policies:["Politikalar",policies],source:["Bağlantı",source],audit:["Denetim",audit]}
+const routes={admin:["home","history","team","agents","assign","policies","source","health","audit"],
+  support:["home","history","agents"],reviewer:["home","inbox","history","audit"],auditor:["home","history","audit"]}
+function render(){
+  const role=state.user.role
+  const links=[...routes[role]]
+  if(hasShop&&role==="admin")links.splice(1,0,"merchant")
+  if(role!=="support")links.splice(2,0,"metrics","alerts","reports")
+  if(!links.includes(view))view=role==="reviewer"?"inbox":"home"
+  $("shell").innerHTML='<div class="layout"><a class="skip" href="#main">İçeriğe geç</a><aside>'+brand+'<nav aria-label="Ana menü">'+links.map(id=>button("go",pages[id][0],id,id===view?"current":"navBtn")).join("")+
+    '</nav><div class="profile"><strong>'+esc(state.user.name)+'</strong><small>'+roles[role]+'</small>'+button("logout","Çıkış yap")+'</div></aside><main id="main" tabindex="-1">'+
+    '<div class="top"><div><span class="eyebrow">'+esc(state.store)+' &nbsp; / &nbsp; '+esc(state.source)+'</span><h1 tabindex="-1">'+pages[view][0]+'</h1></div><div class="row">'+theme()+button("refresh","Yenile")+'</div></div>'+
+    (state.paused?'<p class="alert">İşletme erişimi durduruldu.</p>':state.source==="Kapalı"?'<p class="alert">Veri kaynağı henüz bağlı değil.</p>':"")+
+    (view==="home"?'<small>Son 24 saat · Açık talepler güncel</small>':"")+pages[view][1]()+'</main></div>'
+  badge()
+  document.querySelector("nav .current")?.setAttribute("aria-current","page")
+}
+async function refresh(){
+  state=await api("state?offset="+offset+(view==="history"?filters:""))
+  if(view==="merchant"&&hasShop&&state.user.role==="admin")state.merchant=await api("shop/manage?stage="+shopStage+"&offset="+shopOffset)
+  if(state.user.role!=="support"){
+    if(!alertFeed||view==="alerts"){alertFeed=await api("insights/alerts");latestAlert=alertFeed.items[0]?.id||0}
+    if(view==="metrics")state.activity=await api("insights/activity?"+new URLSearchParams(Object.entries(activityFilter).filter(([,v])=>v)))
+    if(view==="reports")state.reports=await api("insights/reports")
+  }
+  if(view==="health" && state.user.role==="admin")state.operations=await api("operations")
+  render()
+}
+async function showResult(job){
+  describe(job)
+  if(job.result){
+    try{await api("requests/"+job.id+"/receipt",{})}
+    catch{$("contents").insertAdjacentHTML("beforeend",'<p class="alert">Teslim kaydı doğrulanamadı.</p>')}
+  }
+  await refresh()
+}
+const secretView=(title,token,info)=>dialog(title,'<p>'+esc(info)+'</p><textarea aria-label="Tek seferlik kod" readonly rows="3">'+esc(token)+'</textarea><small>Kodu güvenli bir yerde saklayın. Kapatınca tekrar gösterilmez.</small>')
+function describe(job){
+  let html='<p>'+pill(job.decision)+" "+pill(job.stage)+'</p><p>'+esc(messages[job.code]||job.code)+'</p>'+
+    '<p>İşlem <code>'+esc(job.id)+'</code></p><p>'+fmt(job.created)+' · Politika v'+job.policy+'</p>'
+  if(job.result){
+    const r=job.result
+    html='<div class="answer"><small>Sipariş #'+r.id+'</small><h2>'+esc(r.status)+'</h2><p>'+esc(r.source)+' · '+fmt(r.checked)+'</p></div>'+html
+  } else if(job.stage==="SUCCESS"){
+    html+='<p>Gizlilik için sipariş bilgisi saklanmadı. Güncel durum için yeni bir sorgu yapın.</p>'
+  }
+  html+=riskDetail(job)
+  if(job.risk?.shadow)html+='<p>Gölge model · '+esc(job.risk.shadow.version)+' · '+esc(job.risk.shadow.score)+' · Kararı etkilemedi.</p>'
+  if(job.features)html+='<p>Son 10 dakikada '+job.features.calls_600+' önceki istek, bu taleple '+job.features.distinct_600+' farklı sipariş.</p>'
+  if(job.expires && ["WAITING","READY"].includes(job.stage)){
+    html+='<p>'+person(job.user)+' · Tek sipariş durumu · '+fmt(job.expires)+' son</p>'
+    if(job.reviewer)html+='<p>İnceleme sorumlusu · '+person(job.reviewer)+'</p>'
+    if(job.expires<=Date.now()/1000)html+=empty("Süresi doldu.")
+    else if(job.stage==="WAITING" && state.user.role==="admin"){
+      const people=state.users.filter(u=>u.active&&!u.pending&&u.role==="reviewer")
+      html+=people.length?form("reviewOwner",field("İncelemeyi ata",select("reviewer",people.map(p=>option(p.id,p.name)).join(""))),"Sorumluyu kaydet"):empty("Önce bir onay sorumlusu davet edin.")
+    }else if(job.stage==="WAITING" && state.user.role==="reviewer" && (!job.reviewer||job.reviewer===state.user.id)){
+      html+='<p>Çalışanın atamasını ve iş gereksinimini bağımsız olarak doğrulayın. Yalnızca atanan çalışana durum bilgisi teslim edilebilir.</p>'+
+        button("review","Doğruladım, onayla",job.id,"")+button("reject","Doğrulanamadı, reddet",job.id,"danger")
+    }else if(job.stage==="READY" && job.user===state.user.id){
+      html+=button("execute","Güncel durumu getir",job.id,"")
+    }
+  }
+  if(job.user===state.user.id)html+='<p>Atama <code>'+esc(job.assignment)+'</code></p><p>Ajan <code>'+esc(job.agent)+'</code></p>'
+  if(job.timeline){
+    const reasons={VERIFIED:"Görev doğrulandı",NOT_REQUIRED:"İşlem gerekli değil",SCOPE_ERROR:"Kapsam uyuşmuyor",UNCONFIRMED:"Doğrulanamadı",
+      UNSURE:"Yetersiz bilgi",EXPECTED:"Beklenen iş",REVIEW:"İnceleme gerekli",TECHNICAL:"Teknik sorun",CONFIRMED:"Uygunsuz erişim doğrulandı"}
+    html+='<ol>'+job.timeline.map(e=>{
+      const note=reasons[e.detail?.reason||e.detail?.label]
+      return '<li>'+fmt(e.time)+' · '+esc(status[e.kind]||e.kind)+(e.actor?" · "+person(e.actor):"")+(note?" · "+esc(note):"")+'</li>'
+    }).join("")+'</ol>'
+  }
+  if(["auditor","reviewer"].includes(state.user.role) && job.reviewer!==state.user.id && job.timeline && !["WAITING","READY","RUNNING","PLANNING"].includes(job.stage)){
+    html+=form("label",'<input type="hidden" name="job" value="'+esc(job.id)+'">'+field("İnceleme sonucu",select("label",
+      option("UNSURE","Yetersiz bilgi")+option("EXPECTED","Beklenen iş")+option("REVIEW","İnceleme gerekli")+
+      option("TECHNICAL","Teknik sorun")+option("CONFIRMED","Uygunsuz erişim doğrulandı"))),"Kaydet")
+  }
+  dialog("Sipariş durumu",html)
+}
+let filters=""
+let draft=null, viewing=null
+async function act(action,id){
+  if(action.startsWith("shop"))return shopAction(action,id)
+  if(action==="seen"){await api("insights/ack",{cursor:+id});return refresh()}
+  if(action==="agentView"){activityFilter={agent:id,user:"",hours:activityFilter.hours};return refresh()}
+  if(action==="reportOpen")return reportDetail(id)
+  if(action==="theme"){
+    let theme=document.documentElement.dataset.theme==="dark"?"light":"dark"
+    document.documentElement.dataset.theme=theme
+    try{localStorage.setItem("ag-theme",theme)}catch{}
+    document.querySelectorAll('[data-act="theme"]').forEach(b=>b.textContent=theme==="light"?"Koyu tema":"Açık tema")
+    return
+  }
+  if(action==="inviteMode"){inviteMode=!inviteMode;login();$("login").elements.name.focus();return}
+  if(action==="logout"){await api("logout",{});return reset()}
+  if(action==="go"){offset=0;view=id;await refresh();document.querySelector("main h1")?.focus();return}
+  if(action==="refresh")return refresh()
+  if(action==="clear"){filters="";offset=0;return refresh()}
+  if(action==="more"||action==="back"){offset=Math.max(0,offset+(action==="more"?30:-30));return refresh()}
+  if(action==="detail"){viewing=await api("requests/"+id);return describe(viewing)}
+  if(action==="restore"){
+    const p=state.policies.find(p=>String(p.version)===id)
+    for(const key of ["max_orders","max_calls","review_at","monitor_at"])$("policy").elements[key].value=p[key]
+    return toast("Önceki sınırlar forma aktarıldı. Önizleyerek yayımlayabilirsiniz.")
+  }
+  if(action==="publish"){
+    await api("policies/publish",draft)
+    draft=null
+  }
+  if(action==="review"||action==="reject"){
+    await api("reviews/"+id+"/decision",{approve:action==="review",reason:action==="review"?"VERIFIED":"UNCONFIRMED",version:viewing.policy})
+  }
+  if(action==="execute"){
+    let result=await api("requests/"+id+"/execute",{})
+    return showResult(result)
+  }
+  if(action==="delegate"){
+    let result=await api("agents/"+id+"/delegate",{})
+    return secretView("Geçici erişim",result.token,"5 dakika geçerlidir. Çıkış yapınca yetki sona erer.")
+  }
+  if(["suspend","resume","rotate","pause","disable","revoke"].includes(action)){
+    const warning={rotate:"Önceki anahtar ve açık talepler iptal edilecek.",disable:"Hesap ve ajanları kapatılacak.",
+      pause:state.paused?"Sorgular açılacak.":"Açık işler iptal edilecek ve yeni sorgular engellenecek.",
+      revoke:"Atama ve açık işleri iptal edilecek.",suspend:"Ajanın anahtarı ve açık işleri iptal edilecek.",resume:"Ajan tekrar çalışabilecek."}
+    if(!confirm(warning[action]+" Devam edilsin mi?"))return
+    const paths={disable:"users/"+id+"/suspend",revoke:"assignments/"+id+"/revoke",pause:"pause?paused="+!state.paused}
+    const result=await api(paths[action]||"agents/"+id+"/"+action,{})
+    if(result.key){
+      try{await refresh()}
+      finally{if(state)secretView("Ajan anahtarı",result.key,"Ajan kimliği · "+id)}
+      return
+    }
+  }
+  $("detail").close()
+  await refresh()
+  toast("Değişiklik kaydedildi.")
+}
+async function submit(formEl){
+  const data=Object.fromEntries(new FormData(formEl))
+  if(formEl.id.startsWith("shop"))return shopSubmit(formEl.id,data)
+  if(formEl.id==="activityFilter"){activityFilter=data;return refresh()}
+  if(formEl.id==="login"){
+    if(inviteMode){
+      await api("activate",data)
+      delete data.token
+      inviteMode=false
+    }
+    await api("login",data)
+    return refresh()
+  }
+  if(formEl.id==="filter"){
+    filters="&"+new URLSearchParams(Object.entries(data).filter(([,v])=>v)).toString()
+    offset=0
+    return refresh()
+  }
+  if(formEl.id==="invite"){
+    let result=await api("users",data)
+    if(result.token){
+      try{await refresh()}
+      finally{if(state)secretView("Davet kodu",result.token,data.name+" · "+fmt(result.expiry)+" son")}
+      return
+    }
+    else toast("Kullanıcı kaydı hazır. Kurumsal hesabı sunucuda eşleştirin.")
+  }
+  if(formEl.id==="agent")await api("agents",data)
+  if(formEl.id==="assign")await api("assignments",{...data,order_id:+data.order_id,hours:+data.hours})
+  if(formEl.id==="reviewOwner"){
+    await api("reviews/"+viewing.id+"/assign",data)
+    $("detail").close()
+  }
+  if(formEl.id==="label"){
+    await api("requests/"+data.job+"/label",{label:data.label})
+    $("detail").close()
+  }
+  if(formEl.id==="run"){
+    if(!data.task.trim()){delete data.task;delete data.profile}
+    const result=await api("requests",data,{"Idempotency-Key":crypto.randomUUID()})
+    return showResult(result)
+  }
+  if(formEl.id==="policy"){
+    draft={version:state.policy.version}
+    for(const key of Object.keys(data))draft[key]=Number(data[key])
+    const p=await api("policies/preview",draft)
+    return dialog("Son 7 günün etkisi",'<p>En fazla 1.000 kayıt üzerinden '+p.evaluated+' işlem değerlendirildi. '+p.excluded+' kayıt hariç tutuldu.</p><p>'+p.changed+' kural sonucu değişirdi. '+p.new_blocks+' yeni engel ve '+p.new_reviews+' yeni onay oluşurdu.</p><p>Açık işler iptal edilir.</p>'+button("publish","Yeni sürümü yayımla","",""))
+  }
+  await refresh()
+}
+async function busy(fn){
+  if(working)return
+  working=true
+  $("shell").setAttribute("aria-busy","true")
+  try{await fn()}catch(error){
+    const message=error instanceof TypeError?"Bağlantı kesildi. Yeni istek oluşturmadan geçmişi kontrol edin.":error.message
+    if($("detail").open) $("contents").insertAdjacentHTML("beforeend",'<p class="alert">'+esc(message)+'</p>')
+    else toast(message)
+  }finally{working=false;$("shell").removeAttribute("aria-busy")}
+}
+document.addEventListener("click",e=>{
+  const b=e.target.closest("[data-act]")
+  if(b)busy(()=>act(b.dataset.act,b.dataset.id))
+})
+document.addEventListener("submit",e=>{
+  if(!e.target.id)return
+  e.preventDefault()
+  busy(()=>submit(e.target))
+})
+window.addEventListener("pageshow",e=>{if(e.persisted)location.reload()})
+busy(async()=>{const access=await api("access");oidc=access.oidc;hasShop=!!access.shop;try{await refresh()}catch{login()}})

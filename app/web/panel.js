@@ -151,17 +151,7 @@ function renderFlow(event, showScore = true) {
   const count = context.count ?? 1
   const tool = `${event.action}_${event.resource}(${count})`
   const role = roles[context.role] || actor?.name || "Ajan"
-  const reasons = {
-    NOT_EVALUATED:"Politika isteği reddetti. Risk hesaplanmadı.",
-    UNAVAILABLE:"Risk modülü yanıt vermedi. İşlem engellendi.",
-    LOW:"Düşük risk", MEDIUM:"Orta risk", HIGH:"Yüksek risk", CRITICAL:"Kritik risk"
-  }
-  let explanation = reasons[risk.risk_level] || "Risk verisi yok"
-  if (risk.risk_score != null && state.risk_module === "demo") {
-    if (count >= 20) explanation += " · " + count + " kayıt"
-    else if (event.resource === "customers") explanation += " · Hassas müşteri verisi"
-    else explanation += " · Ajan geçmişi"
-  }
+  const explanation = risk.explanation || event.reason || "Gerekçe kaydedilmedi."
   const executed = event.execution_status === "SUCCESS"
   let outcome = "Araç çalıştırılmadı."
   if (executed) outcome = `${count} kayıt ${event.action === "export" ? "CSV olarak hazırlandı." : "okundu."}`

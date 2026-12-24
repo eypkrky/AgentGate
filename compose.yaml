@@ -1,0 +1,67 @@
+name: agentgate
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: agentgate
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    secrets:
+      - db_password
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d agentgate"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+  setup:
+    build: .
+    profiles: ["setup"]
+    command: ["init"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      AGENTGATE_STORE: ${AGENTGATE_STORE:-local}
+      AGENTGATE_ISSUER: ${AGENTGATE_ISSUER:-}
+    secrets:
+      - db_password
+      - runtime_password
+    stdin_open: true
+    tty: true
+  web:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8765:8765"
+    environment:
+      AGENTGATE_STORE: ${AGENTGATE_STORE:-local}
+      AGENTGATE_ORIGIN: ${AGENTGATE_ORIGIN:-http://127.0.0.1:8765}
+      AGENTGATE_MODEL_URL: ${AGENTGATE_MODEL_URL:-http://127.0.0.1:8080/v1}
+    volumes:
+      - ./.private/source:/srv/inputs:ro
+    env_file:
+      - ./.private/runtime.env
+    secrets:
+      - runtime_password
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request as u; u.urlopen(u.Request('http://127.0.0.1:8765/health',headers={'Host':os.environ['AGENTGATE_ORIGIN'].split('//')[1]}),timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+secrets:
+  db_password:
+    file: ./.private/db_password
+  runtime_password:
+    file: ./.private/runtime_password
+volumes:
+  pgdata: {}

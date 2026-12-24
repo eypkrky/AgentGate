@@ -1,0 +1,196 @@
+"""Administrator-only local commands. Do not pass passwords on the command line."""
+
+import argparse
+import os
+import threading
+import webbrowser
+from getpass import getpass
+
+import uvicorn
+from pydantic import ValidationError
+
+from .auth import bootstrap
+from .recovery import expire
+from .source import Orders
+from .store import (
+    Assignment,
+    Event,
+    Installation,
+    Job,
+    Login,
+    User,
+    audit,
+    connect,
+    lock,
+    migrate,
+    now,
+)
+
+
+def maintain(db):
+    lock(db)
+    from .insights import DailyReport
+
+    t = now()
+    db.query(DailyReport).filter(DailyReport.created < t - 90 * 86400).delete()
+    expire(db, t)
+    db.query(Login).filter(Login.expiry <= t).delete()
+    db.query(User).filter(User.expiry <= t).update({"invitation": None})
+    db.query(Job).filter(Job.created < t - 30 * 86400).update(
+        {"features": None, "target": "", "signature": ""}
+    )
+    db.query(Assignment).filter(Assignment.expiry < t - 86400).delete()
+    db.query(Job).filter(Job.created < t - 90 * 86400).delete()
+    db.query(Event).filter(Event.created < t - 90 * 86400).delete()
+    db.commit()
+
+
+def port_occupied():
+    import socket
+
+    with socket.socket() as probe:
+        try:
+            probe.bind(("127.0.0.1", 8765))
+            return False
+        except OSError:
+            return True
+
+
+def main(sandbox=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "operation", choices=["local", "init", "migrate", "maintain", "link-oidc"]
+    )
+    args = parser.parse_args()
+    if args.operation == "local" and port_occupied():
+        import httpx
+
+        address = "http://127.0.0.1:8765"
+        try:
+            response = httpx.get(
+                address + "/v1/access",
+                timeout=1.5,
+                trust_env=False,
+                follow_redirects=False,
+            )
+        except httpx.ConnectError:
+            pass
+        except httpx.HTTPError:
+            raise SystemExit(
+                "8765 bağlantısı meşgul. Açık terminali kontrol edin."
+            ) from None
+        else:
+            try:
+                config = response.json()
+            except ValueError:
+                config = {}
+            if (
+                response.status_code != 200
+                or not isinstance(config, dict)
+                or "oidc" not in config
+                or bool(config.get("sandbox")) != bool(sandbox)
+                or bool(config.get("shop")) != (os.getenv("AGENTGATE_STORE") == "kiyi")
+            ):
+                raise SystemExit(
+                    "8765 üzerinde başka bir kurulum açık. Önce onu kapatın."
+                )
+            url = address + (
+                "/shop/"
+                if os.getenv("AGENTGATE_SHOP_START") == "1" and config.get("shop")
+                else "/"
+            )
+            print("Açık uygulama", url)
+            if not os.getenv("AGENTGATE_NO_BROWSER"):
+                webbrowser.open(url)
+            return
+    sessions = connect()
+    engine = sessions.kw["bind"]
+    if args.operation != "maintain":
+        migrate(engine)
+    if args.operation == "migrate":
+        print("Şema güncel.")
+        return
+    source = Orders.configured()
+    with sessions() as db:
+        if not db.get(Installation, 1):
+            if args.operation == "maintain":
+                raise SystemExit("Kurulum bulunamadı.")
+            print("Yeni kurulum · Yönetici hesabı")
+            name = input(
+                "Kullanıcı adı (3–48 karakter, küçük İngilizce harfler ve rakamlar) > "
+            ).strip()
+            password = getpass("En az 12 karakterli parola (yazarken görünmez) > ")
+            if password != getpass("Parolayı tekrarla > "):
+                raise SystemExit("Parolalar eşleşmiyor.")
+            try:
+                bootstrap(db, source.store, name, password)
+            except ValidationError:
+                raise SystemExit(
+                    "Kullanıcı adı veya parola kurallara uymuyor."
+                ) from None
+            print("Yönetici oluşturuldu.")
+        if db.get(Installation, 1).store != source.store:
+            raise SystemExit("Kurulumun mağaza kimliği farklı.")
+        if args.operation == "link-oidc":
+            from .oidc import external_id, validate_issuer
+
+            issuer = os.environ["AGENTGATE_ISSUER"]
+            validate_issuer(issuer)
+            name = input("Bağlanacak kullanıcı adı > ").strip()
+            subject = input("Sağlayıcıdaki doğrulanmış sub > ").strip()
+            lock(db)
+            user = db.query(User).filter_by(name=name, active=True).first()
+            if not user or user.external_id:
+                raise SystemExit("Hesap bulunamadı veya zaten bağlı.")
+            user.external_id = external_id(issuer, subject)
+            user.invitation = user.expiry = None
+            db.query(Login).filter_by(user=user.id).delete()
+            audit(db, "operator", "SSO_LINKED", user.id)
+            db.commit()
+            print("Kurumsal hesap bağlandı.")
+            return
+        if args.operation == "maintain":
+            maintain(db)
+            print("Süresi dolan kayıtlar işlendi.")
+            return
+    if args.operation == "local":
+        from .main import create_app
+
+        if (
+            os.getenv("AGENTGATE_ORIGIN", "http://127.0.0.1:8765")
+            != "http://127.0.0.1:8765"
+        ):
+            raise SystemExit("Yerel mod yalnızca 127.0.0.1 üzerinde çalışır.")
+        app = create_app(sessions, source, sandbox=sandbox)
+        address = "http://127.0.0.1:8765"
+        if source.store == "kiyi":
+            print("Kıyı Kahve ·", address + "/shop/")
+        print(address, "· Kaynak", app.state.source.mode, "· Durdurmak için Ctrl+C")
+        if not os.getenv("AGENTGATE_NO_BROWSER"):
+            threading.Timer(
+                1.5,
+                webbrowser.open,
+                args=[
+                    address + "/shop/"
+                    if source.store == "kiyi"
+                    and os.getenv("AGENTGATE_SHOP_START") == "1"
+                    else address
+                ],
+            ).start()
+        from .model_runtime import start_local, stop_local
+
+        try:
+            process = start_local()
+        except OSError:
+            print("Model başlatılamadı. Doğrudan sorgu kullanılabilir.")
+            process = None
+        try:
+            uvicorn.run(
+                app, host="127.0.0.1", port=8765, access_log=False, proxy_headers=False
+            )
+        finally:
+            stop_local(process)
+
+
+if __name__ == "__main__":
+    main()

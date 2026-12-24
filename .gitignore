@@ -27,4 +27,22 @@ htmlcov/
 # Build artifacts
 build/
 dist/
+.local/
+.private/
+*.db-*
+*.sqlite3-*
+*.dump
+*.joblib
+*.pkl
+*.gguf
+.venv-*/
+*.pem
+*.csv
+*.db-journal
+*.log
+*.key
+.ruff_cache/
 *.egg-info/
+
+# Private working notes and machine-specific reports
+/SABAH-RAPORU.md

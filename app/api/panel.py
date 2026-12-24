@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
-from app.api.gateway import handle_gateway_request
+from app.api.gateway import process_request
 from app.core.policy_engine import check_request
 from app.database.database import get_db
 from app.database.models import Agent, PolicyRule, Telemetry
@@ -75,7 +75,7 @@ def model_status():
 @router.get("/state")
 def state(db: Session = Depends(get_db)):
     agents = db.query(Agent).order_by(Agent.id).all()
-    records = db.query(Telemetry).order_by(Telemetry.id.desc()).all()
+    records = db.query(Telemetry).order_by(Telemetry.id.desc()).limit(250).all()
     return {
         "agents": [
             {"id": a.id, "name": a.name, "role": a.role, "is_active": a.is_active,
@@ -122,6 +122,9 @@ def run_task(data: Task, db: Session = Depends(get_db)):
     key = agent_keys.get(data.agent_id)
     if not key or not data.task.strip():
         raise HTTPException(422, "Bir demo ajanı ve görev seçin.")
+    if not authenticate_agent(db, key):
+        raise HTTPException(403, "Bu ajan pasif.")
+    db.rollback()
     try:
         model, call = plan_task(data.task)
     except (OSError, ValueError, KeyError, IndexError, TypeError):
@@ -135,16 +138,10 @@ def run_task(data: Task, db: Session = Depends(get_db)):
         raise HTTPException(403, "Bu ajan pasif.")
     action, resource = TOOLS[call.tool]
     request = GatewayRequest(
-        action=action, resource=resource, session_id=f"demo-{agent.id}",
+        action=action, resource=resource, session_id=secrets.token_urlsafe(16),
         context={"count": call.count, "task": data.task, "model": model, "role": agent.role}
     )
-    try:
-        result = handle_gateway_request(request, agent, db)
-    except HTTPException as error:
-        if error.status_code not in (403, 202):
-            raise
-        result = error.detail
-    return result
+    return process_request(request, agent, db)
 
 
 @router.post("/reviews/{event_id}")

@@ -1,0 +1,441 @@
+"""Single admission and delivery path for interactive, model and delegated requests."""
+
+import hashlib
+import secrets
+import time
+from typing import Literal
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from pydantic import Field
+
+from app.services.decisions import decide
+
+from .auth import Body, human, identify, session
+from .behavior import baseline, control, measure
+from .planner import models
+from .source import SourceError
+from .store import Assignment, Event, Job, Policy, User, Worker, audit, lock, now
+
+router = APIRouter(prefix="/v1")
+APPROVAL_TTL = 300
+
+
+class Query(Body):
+    assignment: str = Field(pattern="^[a-f0-9]{32}$")
+    agent: str = Field(pattern="^[a-f0-9]{32}$")
+    tool: Literal["orders.get_status"] = "orders.get_status"
+    profile: str = Field(default="default", pattern="^[a-z][a-z0-9_-]{0,31}$")
+    task: str | None = Field(default=None, min_length=3, max_length=250)
+
+
+class Review(Body):
+    approve: bool
+    reason: Literal["VERIFIED", "NOT_REQUIRED", "SCOPE_ERROR", "UNCONFIRMED"]
+    version: int = Field(gt=0)
+
+
+class Label(Body):
+    label: Literal["EXPECTED", "REVIEW", "CONFIRMED", "TECHNICAL", "UNSURE"]
+
+
+def summary(job):
+    return {
+        "id": job.id,
+        "assignment": job.assignment,
+        "agent": job.agent,
+        "user": job.user,
+        "created": job.created,
+        "updated": job.updated,
+        "policy": job.policy,
+        "decision": job.decision,
+        "code": job.code,
+        "stage": job.stage,
+        "review": job.review,
+        "expires": job.created + APPROVAL_TTL if job.review else None,
+        "latency": job.latency,
+        "label": job.label,
+    }
+
+
+def can_view(actor, job):
+    return job and (
+        (actor.user == job.user and (not actor.agent or actor.agent == job.agent))
+        or actor.role in ("admin", "reviewer", "auditor")
+    )
+
+
+def authorized(db, source, config, actor, agent, assignment, generation):
+    return bool(
+        actor.role == "support"
+        and not config.paused
+        and config.store == source.store
+        and agent
+        and agent.active
+        and agent.owner == actor.user
+        and agent.generation == generation
+        and agent.expiry > now()
+        and (not actor.agent or actor.agent == agent.id)
+        and assignment
+        and assignment.active
+        and assignment.user == actor.user
+        and assignment.store == config.store
+        and assignment.expiry > now()
+    )
+
+
+def finalize(db, job, stage, code, duration=None):
+    job.stage, job.code, job.updated = stage, code, now()
+    if stage == "CANCELLED" and job.review == "PENDING":
+        job.review = "CANCELLED"
+    job.finished = now()
+    job.latency = duration
+    audit(db, job.user, stage, job.id, code=code)
+    db.commit()
+
+
+def finish_error(db, job_id, code, response, status=503, elapsed=None):
+    lock(db)
+    job = db.get(Job, job_id)
+    if job.stage in ("PLANNING", "RUNNING"):
+        finalize(db, job, "FAILED", code, elapsed)
+    response.status_code = status
+    return summary(job)
+
+
+def recheck(db, request, job_id, expected):
+    config = lock(db, shared=True)
+    job = db.get(Job, job_id, populate_existing=True, with_for_update=True)
+    if not job or job.stage != expected:
+        raise HTTPException(409, "İşlem artık bu durumda değil.")
+    try:
+        actor = identify(db, request)
+    except HTTPException:
+        finalize(db, job, "CANCELLED", "ACCESS_CHANGED")
+        raise
+    if actor.user != job.user or (actor.agent and actor.agent != job.agent):
+        raise HTTPException(404, "İşlem bulunamadı.")
+    assignment = db.get(Assignment, job.assignment)
+    agent = db.get(Worker, job.agent)
+    if (
+        job.policy != config.policy
+        or now() >= job.created + APPROVAL_TTL
+        or not authorized(
+            db,
+            request.app.state.source,
+            config,
+            actor,
+            agent,
+            assignment,
+            job.generation,
+        )
+    ):
+        finalize(db, job, "CANCELLED", "ACCESS_CHANGED")
+        raise HTTPException(
+            409, "Yetki, süre veya kural değişti. Yeni istek oluşturun."
+        )
+    return job, assignment
+
+
+def deliver(db, request, response, job_id, expected):
+    job, assignment = recheck(db, request, job_id, expected)
+    if expected == "READY":
+        db.get(User, job.user, populate_existing=True, with_for_update=True)
+        features = measure(
+            db, job.user, job.agent, job.target, job.session, now(), exclude=job.id
+        )
+        if control(features, db.get(Policy, job.policy)).action == "BLOCK":
+            finalize(db, job, "CANCELLED", "QUOTA_CHANGED")
+            raise HTTPException(409, "Güncel kota işleme izin vermiyor.")
+    job.stage = "RUNNING"
+    order = assignment.order_id
+    audit(db, job.user, "SOURCE_STARTED", job_id)
+    db.commit()
+    return fetch_result(db, request, response, job_id, order)
+
+
+def fetch_result(db, request, response, job_id, order):
+    t = time.perf_counter()
+    try:
+        status = request.app.state.source.fetch(order)
+    except SourceError as error:
+        return finish_error(
+            db, job_id, str(error), response, elapsed=(time.perf_counter() - t) * 1000
+        )
+    except Exception:
+        return finish_error(db, job_id, "SOURCE_ERROR", response)
+    elapsed = round((time.perf_counter() - t) * 1000, 2)
+    job, assignment = recheck(db, request, job_id, "RUNNING")
+    if assignment.order_id != order:
+        finalize(db, job, "CANCELLED", "ACCESS_CHANGED")
+        raise HTTPException(409, "Atama değişti.")
+    finalize(db, job, "SUCCESS", job.code, elapsed)
+    return {
+        **summary(job),
+        "result": {
+            "id": order,
+            "status": status,
+            "checked": job.finished,
+            "source": request.app.state.source.mode,
+        },
+    }
+
+
+@router.post("/requests")
+def submit(
+    data: Query,
+    request: Request,
+    response: Response,
+    idempotency_key: str = Header(pattern="^[A-Za-z0-9_-]{16,64}$"),
+    db=Depends(session),
+):
+    if data.profile != "default" and (not data.task or data.profile not in models()):
+        raise HTTPException(422, "Geçerli bir model ve Türkçe görev seçin.")
+    started = time.perf_counter()
+    source = request.app.state.source
+    config = lock(db, shared=True)
+    actor = identify(db, request, reserve=True)
+    agent, assignment, policy, previous = db.query(
+        Worker, Assignment, Policy, Job
+    ).select_from(Worker).outerjoin(Assignment, Assignment.id == data.assignment).join(
+        Policy, Policy.version == config.policy
+    ).outerjoin(
+        Job, (Job.user == actor.user) & (Job.request_key == idempotency_key)
+    ).filter(Worker.id == data.agent).first() or (None, None, None, None)
+    if (
+        not agent
+        or actor.role != "support"
+        or agent.owner != actor.user
+        or (actor.agent and actor.agent != data.agent)
+    ):
+        raise HTTPException(403, "Ajan kullanılamıyor.")
+    signature = hashlib.sha256(
+        data.model_dump_json(
+            exclude={"profile"} if data.profile == "default" else set()
+        ).encode()
+    ).hexdigest()
+    if previous:
+        if signature != previous.signature:
+            raise HTTPException(409, "Bu istek numarası farklı bir işte kullanıldı.")
+        response.status_code = {
+            "BLOCKED": 429 if previous.code == "RATE_LIMIT" else 403,
+            "WAITING": 202,
+            "RUNNING": 202,
+            "PLANNING": 202,
+            "CANCELLED": 409,
+            "FAILED": 503,
+        }.get(previous.stage, 200)
+        return {**summary(previous), "replayed": True}
+
+    allowed = authorized(db, source, config, actor, agent, assignment, agent.generation)
+    # Duplicate assignments to a single order count only once. Never expose this reference.
+    target = (
+        hashlib.sha256(f"{config.store}/{assignment.order_id}".encode()).hexdigest()
+        if allowed
+        else ""
+    )
+    t = now()
+    features = measure(db, actor.user, agent.id, target, actor.session, t)
+    floor = control(features, policy)
+    risk = decide(allowed, floor, lambda: baseline(features))
+    risk["profile"] = data.profile if data.task else None
+    risk["channel"] = "external" if actor.agent else ("model" if data.task else "form")
+    risk["limits"] = {
+        "monitor": policy.monitor_at,
+        "review": policy.review_at,
+        "orders": policy.max_orders,
+        "calls": policy.max_calls,
+    }
+    decision = risk["intervention"]
+    job = Job(
+        id=secrets.token_hex(16),
+        user=actor.user,
+        agent=agent.id,
+        generation=agent.generation,
+        session=actor.session,
+        assignment=data.assignment,
+        target=target,
+        request_key=idempotency_key,
+        signature=signature,
+        created=t,
+        policy=config.policy,
+        decision=decision,
+        code=risk["reason_code"],
+        features=features,
+        risk=risk,
+        stage="BLOCKED" if decision == "BLOCK" else "PLANNING",
+    )
+    db.add(job)
+    audit(
+        db,
+        actor.user,
+        "DECIDED",
+        job.id,
+        policy=config.policy,
+        decision=decision,
+        code=job.code,
+    )
+    if decision in ("BLOCK", "MONITOR") or features["unusual_volume"]:
+        reason = "UNUSUAL_VOLUME" if decision == "ALLOW" else job.code
+        audit(db, actor.user, "RISK_ALERT", job.id, code=reason)
+    direct = not data.task and decision in ("ALLOW", "MONITOR")
+    if direct:
+        job.stage = "RUNNING"
+        audit(db, job.user, "SOURCE_STARTED", job.id)
+    db.commit()
+    response.headers["Server-Timing"] = (
+        f"decision;dur={(time.perf_counter() - started) * 1000:.2f}"
+    )
+    if direct:
+        return fetch_result(db, request, response, job.id, assignment.order_id)
+    if decision == "BLOCK":
+        response.status_code = 429 if job.code == "RATE_LIMIT" else 403
+        return summary(job)
+    if data.task:
+        try:
+            proposal = (
+                request.app.state.planner(data.task)
+                if data.profile == "default"
+                else request.app.state.planner(data.task, data.profile)
+            )
+        except Exception:
+            return finish_error(db, job.id, "MODEL_UNAVAILABLE", response)
+        if proposal != "orders.get_status":
+            return finish_error(
+                db,
+                job.id,
+                "CLARIFY" if proposal == "clarify" else "UNSUPPORTED",
+                response,
+                status=422,
+            )
+    if decision == "APPROVAL":
+        job, _ = recheck(db, request, job.id, "PLANNING")
+        job.review, job.stage = "PENDING", "WAITING"
+        audit(db, actor.user, "REVIEW_REQUESTED", job.id)
+        db.commit()
+        response.status_code = 202
+        return summary(job)
+    return deliver(db, request, response, job.id, "PLANNING")
+
+
+@router.get("/requests/{job_id}")
+def get_job(job_id: str, request: Request, db=Depends(session)):
+    actor = identify(db, request)
+    job = db.get(Job, job_id)
+    if not can_view(actor, job):
+        raise HTTPException(404, "İşlem bulunamadı.")
+    events = db.query(Event).filter_by(ref=job.id).order_by(Event.id).all()
+    privileged = actor.role in ("reviewer", "auditor", "admin")
+    result = {
+        **summary(job),
+        "timeline": [
+            {
+                "kind": e.kind,
+                "time": e.created,
+                **({"detail": e.detail, "actor": e.actor} if privileged else {}),
+            }
+            for e in events
+        ],
+    }
+    if privileged:
+        result.update(features=job.features, risk=job.risk, reviewer=job.reviewer)
+    return result
+
+
+@router.post("/requests/{job_id}/execute")
+def execute_approved(
+    job_id: str, request: Request, response: Response, db=Depends(session)
+):
+    actor = identify(db, request)
+    job = db.get(Job, job_id)
+    if not can_view(actor, job) or job.user != actor.user:
+        raise HTTPException(404, "İşlem bulunamadı.")
+    if job.review != "APPROVED":
+        raise HTTPException(409, "Geçerli onay gerekli.")
+    return deliver(db, request, response, job.id, "READY")
+
+
+class AssignmentReview(Body):
+    reviewer: str = Field(pattern="^[a-f0-9]{32}$")
+
+
+@router.post("/reviews/{job_id}/assign")
+def assign_review(
+    job_id: str, data: AssignmentReview, actor=Depends(human), db=Depends(session)
+):
+    if actor.role != "admin" and not (
+        actor.role == "reviewer" and data.reviewer == actor.user
+    ):
+        raise HTTPException(403, "Sorumlu atama izni gerekli.")
+    config = lock(db)
+    job = db.get(Job, job_id)
+    reviewer = db.get(User, data.reviewer)
+    if (
+        not reviewer
+        or reviewer.role != "reviewer"
+        or not reviewer.active
+        or not (reviewer.password or reviewer.external_id)
+    ):
+        raise HTTPException(422, "Etkin bir onay sorumlusu seçin.")
+    if (
+        not job
+        or job.stage != "WAITING"
+        or job.user == reviewer.id
+        or job.policy != config.policy
+        or job.created + APPROVAL_TTL <= now()
+        or (job.reviewer and actor.role != "admin")
+    ):
+        raise HTTPException(409, "İşlem artık atamaya uygun değil.")
+    job.reviewer = reviewer.id
+    job.updated = now()
+    audit(db, actor.user, "REVIEW_ASSIGNED", job.id, reviewer=reviewer.id)
+    db.commit()
+    return {"reviewer": reviewer.id}
+
+
+@router.post("/reviews/{job_id}/decision")
+def review(job_id: str, data: Review, actor=Depends(human), db=Depends(session)):
+    if actor.role != "reviewer":
+        raise HTTPException(403, "İnceleme yetkisi gerekli.")
+    config = lock(db)
+    job = db.get(Job, job_id)
+    if (
+        not job
+        or job.user == actor.user
+        or job.stage != "WAITING"
+        or job.review != "PENDING"
+    ):
+        raise HTTPException(409, "İstek onay beklemiyor.")
+    if (
+        data.version != job.policy
+        or job.policy != config.policy
+        or config.paused
+        or now() >= job.created + APPROVAL_TTL
+    ):
+        finalize(db, job, "CANCELLED", "ACCESS_CHANGED")
+        raise HTTPException(409, "İstek artık geçerli değil.")
+    if job.reviewer and job.reviewer != actor.user:
+        raise HTTPException(403, "Bu talep başka bir onay sorumlusuna atandı.")
+    if data.approve != (data.reason == "VERIFIED"):
+        raise HTTPException(422, "Karar gerekçesini kontrol edin.")
+    job.review = "APPROVED" if data.approve else "REJECTED"
+    job.stage = "READY" if data.approve else "REJECTED"
+    job.reviewer, job.reviewed_at, job.updated = actor.user, now(), now()
+    audit(db, actor.user, job.review, job.id, reason=data.reason)
+    db.commit()
+    return summary(job)
+
+
+@router.post("/requests/{job_id}/label")
+def label_job(job_id: str, data: Label, actor=Depends(human), db=Depends(session)):
+    if actor.role not in ("reviewer", "auditor"):
+        raise HTTPException(403, "İnceleme yetkisi gerekli.")
+    lock(db)
+    job = db.get(Job, job_id)
+    if not job or job.user == actor.user or job.reviewer == actor.user:
+        raise HTTPException(403, "Bağımsız değerlendirme gerekli.")
+    if job.stage in ("WAITING", "READY", "RUNNING", "PLANNING"):
+        raise HTTPException(409, "Etiketlemek için işlemin sonuçlanmasını bekleyin.")
+    job.label = data.label
+    audit(db, actor.user, "LABEL", job.id, label=data.label)
+    db.commit()
+    return summary(job)

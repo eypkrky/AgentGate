@@ -1,0 +1,359 @@
+"""Single-tenant administration. All access changes invalidate queued work."""
+
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import Field
+from sqlalchemy import func
+
+from app.core.security import generate_api_key, hash_api_key
+
+from .auth import Body, admin, human, session
+from .behavior import control
+from .gateway import summary
+from .planner import choices
+from .shop import SHOP, Purchase
+from .store import (
+    Assignment,
+    Event,
+    Installation,
+    Job,
+    Login,
+    Policy,
+    User,
+    Worker,
+    audit,
+    lock,
+    now,
+)
+
+router = APIRouter(prefix="/v1")
+
+
+class Invite(Body):
+    name: str = Field(pattern=r"^[a-z0-9][a-z0-9._-]{2,47}$")
+    role: Literal["support", "reviewer", "auditor"]
+
+
+class AgentInput(Body):
+    name: str = Field(min_length=2, max_length=64)
+    owner: str = Field(pattern="^[a-f0-9]{32}$")
+
+
+class AssignmentInput(Body):
+    user: str = Field(pattern="^[a-f0-9]{32}$")
+    order_id: int = Field(ge=1, le=2147483647)
+    hours: int = Field(ge=1, le=168, default=8)
+
+
+class Limits(Body):
+    version: int = Field(ge=1)
+    max_calls: int = Field(ge=4, le=1000)
+    max_orders: int = Field(ge=3, le=500)
+    monitor_at: int = Field(ge=1)
+    review_at: int = Field(ge=2)
+
+
+def cancel(db, actor, reason, *filters):
+    jobs = db.query(Job).filter(
+        Job.stage.in_(("WAITING", "READY", "PLANNING", "RUNNING")), *filters
+    )
+    for job in jobs:
+        job.stage, job.code, job.updated = "CANCELLED", reason, now()
+        if job.review == "PENDING":
+            job.review = "CANCELLED"
+        audit(db, actor.user, "CANCELLED", job.id, code=reason)
+
+
+def policy_view(p):
+    return {field: getattr(p, field) for field in Limits.model_fields}
+
+
+def support(db, user_id):
+    user = db.get(User, user_id)
+    if not user or not user.active or user.role != "support":
+        raise HTTPException(422, "Aktif bir destek hesabı seçin.")
+    return user
+
+
+@router.post("/users")
+def invite(data: Invite, request: Request, actor=Depends(admin), db=Depends(session)):
+    lock(db)
+    user = db.query(User).filter_by(name=data.name).first()
+    if user and (
+        user.password or user.external_id or user.role != data.role or not user.active
+    ):
+        raise HTTPException(409, "Kullanıcı zaten var.")
+    if not user:
+        user = User(name=data.name, role=data.role)
+        db.add(user)
+    token = generate_api_key()
+    if request.app.state.oidc:
+        token = None
+    user.invitation, user.expiry = (
+        (hash_api_key(token), now() + 1800) if token else (None, None)
+    )
+    db.flush()
+    audit(db, actor.user, "INVITE", user.id, role=user.role)
+    db.commit()
+    return {"id": user.id, "token": token, "expiry": user.expiry}
+
+
+@router.post("/users/{user_id}/suspend")
+def suspend_user(user_id: str, actor=Depends(admin), db=Depends(session)):
+    lock(db)
+    user = db.get(User, user_id)
+    if not user or user.role == "admin":
+        raise HTTPException(403, "Bu hesap kapatılamaz.")
+    user.active = False
+    user.invitation = None
+    db.query(Login).filter_by(user=user_id).delete()
+    db.query(Worker).filter_by(owner=user_id).update({"active": False, "digest": None})
+    cancel(
+        db, actor, "USER_DISABLED", (Job.user == user.id) | (Job.reviewer == user.id)
+    )
+    audit(db, actor.user, "USER_DISABLED", user.id)
+    db.commit()
+    return {"active": False}
+
+
+@router.post("/agents")
+def agent_add(data: AgentInput, actor=Depends(admin), db=Depends(session)):
+    lock(db)
+    support(db, data.owner)
+    if db.query(Worker).filter_by(name=data.name).first():
+        raise HTTPException(409, "Ajan adı kullanımda.")
+    agent = Worker(owner=data.owner, name=data.name, expiry=now() + 90 * 86400)
+    db.add(agent)
+    db.flush()
+    audit(db, actor.user, "WORKER_CREATED", agent.id, owner=agent.owner)
+    db.commit()
+    return {"id": agent.id}
+
+
+@router.post("/agents/{agent_id}/{operation}")
+def change_worker(
+    agent_id: str,
+    operation: Literal["suspend", "resume", "rotate"],
+    actor=Depends(admin),
+    db=Depends(session),
+):
+    lock(db)
+    worker = db.get(Worker, agent_id)
+    if not worker:
+        raise HTTPException(404, "Ajan bulunamadı.")
+    if operation != "suspend":
+        support(db, worker.owner)
+    if operation == "rotate" and not worker.active:
+        raise HTTPException(409, "Önce ajanı etkinleştirin.")
+    worker.generation += 1
+    worker.active = operation != "suspend"
+    worker.expiry = now() + 90 * 86400
+    token = generate_api_key() if operation == "rotate" else None
+    worker.digest = hash_api_key(token) if token else None
+    db.query(Login).filter_by(agent=worker.id).delete()
+    cancel(db, actor, "AGENT_CHANGED", Job.agent == worker.id)
+    audit(db, actor.user, "AGENT_" + operation.upper(), worker.id)
+    db.commit()
+    return {"active": worker.active, "key": token}
+
+
+@router.post("/assignments")
+def assign(data: AssignmentInput, actor=Depends(admin), db=Depends(session)):
+    config = lock(db)
+    support(db, data.user)
+    if config.store == SHOP and not db.get(Purchase, data.order_id):
+        raise HTTPException(404, "Bu sipariş mağazada bulunamadı.")
+    if config.store == SHOP and (
+        db.query(Assignment.id)
+        .filter_by(
+            user=data.user, store=config.store, order_id=data.order_id, active=True
+        )
+        .filter(Assignment.expiry > now())
+        .first()
+    ):
+        raise HTTPException(409, "Aynı sipariş için bu çalışanın açık bir ataması var.")
+    a = Assignment(
+        user=data.user,
+        order_id=data.order_id,
+        expiry=now() + data.hours * 3600,
+        store=config.store,
+    )
+    db.add(a)
+    db.flush()
+    audit(db, actor.user, "ASSIGNED", a.id, user=a.user, expiry=a.expiry)
+    db.commit()
+    return {"id": a.id}
+
+
+@router.post("/assignments/{assignment_id}/revoke")
+def revoke(assignment_id: str, actor=Depends(admin), db=Depends(session)):
+    lock(db)
+    assignment = db.get(Assignment, assignment_id)
+    if not assignment:
+        raise HTTPException(404, "Atama bulunamadı.")
+    assignment.active = False
+    cancel(db, actor, "ASSIGNMENT_REVOKED", Job.assignment == assignment_id)
+    audit(db, actor.user, "REVOKED", assignment_id)
+    db.commit()
+    return {"active": False}
+
+
+@router.post("/pause")
+def pause(paused: bool, actor=Depends(admin), db=Depends(session)):
+    conf = lock(db)
+    conf.paused = paused
+    if paused:
+        cancel(db, actor, "PAUSED")
+    audit(db, actor.user, "PAUSED" if paused else "RESUMED", "installation")
+    db.commit()
+    return {"paused": paused}
+
+
+@router.post("/policies/{operation}")
+def policy(
+    operation: Literal["preview", "publish"],
+    data: Limits,
+    actor=Depends(admin),
+    db=Depends(session),
+):
+    if not data.monitor_at < data.review_at <= data.max_orders <= data.max_calls:
+        raise HTTPException(
+            422, "İzleme < onay ≤ sipariş sınırı ≤ istek sınırı olmalı."
+        )
+    config = lock(db)
+    if data.version != config.policy:
+        raise HTTPException(409, "Kural değişti. Önce güncelleyin.")
+    if operation == "preview":
+        current = db.get(Policy, config.policy)
+        jobs = (
+            db.query(Job)
+            .filter(Job.created >= now() - 7 * 86400)
+            .order_by(Job.created.desc(), Job.id.desc())
+            .limit(1000)
+        )
+        result = {
+            "evaluated": 0,
+            "excluded": 0,
+            "changed": 0,
+            "new_blocks": 0,
+            "new_reviews": 0,
+        }
+        for job in jobs:
+            if not job.features or not job.target:
+                result["excluded"] += 1
+                continue
+            old, new = (
+                control(job.features, current).action,
+                control(job.features, data).action,
+            )
+            result["evaluated"] += 1
+            result["changed"] += old != new
+            result["new_blocks"] += old != new and new == "BLOCK"
+            result["new_reviews"] += old != new and new == "APPROVAL"
+        return result
+    config.policy += 1
+    new = Policy(**{**data.model_dump(), "version": config.policy})
+    db.add(new)
+    cancel(db, actor, "POLICY_CHANGED")
+    audit(db, actor.user, "POLICY", str(config.policy), previous=data.version)
+    db.commit()
+    return policy_view(new)
+
+
+@router.get("/state")
+def state(
+    request: Request,
+    before: int | None = None,
+    stage: str | None = Query(None, pattern="^[A-Z_]{2,24}$"),
+    decision: Literal["ALLOW", "MONITOR", "APPROVAL", "BLOCK"] | None = None,
+    identifier: str | None = Query(None, pattern="^[a-f0-9]{8,32}$"),
+    offset: int = Query(0, ge=0, le=100000),
+    actor=Depends(human),
+    db=Depends(session),
+):
+    config = db.get(Installation, 1)
+    user = db.get(User, actor.user)
+    source = request.app.state.source
+    jobs = db.query(Job)
+    data = {
+        "user": {"id": user.id, "name": user.name, "role": user.role},
+        "store": config.store,
+        "paused": config.paused,
+        "source": source.mode,
+        "models": choices(),
+        "policy": policy_view(db.get(Policy, config.policy)),
+    }
+    if actor.role in ("admin", "support"):
+        agents = db.query(Worker)
+        assignments = db.query(Assignment).filter(
+            Assignment.active.is_(True), Assignment.expiry > now()
+        )
+        if actor.role == "support":
+            agents = agents.filter_by(owner=user.id)
+            assignments = assignments.filter_by(user=user.id)
+            jobs = jobs.filter_by(user=user.id)
+        data["agents"] = [
+            {
+                "id": w.id,
+                "name": w.name,
+                "owner": w.owner,
+                "active": w.active,
+                "external": bool(w.digest),
+                "expiry": w.expiry,
+            }
+            for w in agents.order_by(Worker.name).limit(200)
+        ]
+        data["assignments"] = [
+            {"id": a.id, "order_id": a.order_id, "user": a.user, "expiry": a.expiry}
+            for a in assignments.order_by(Assignment.expiry.desc()).limit(200)
+        ]
+    if actor.role in ("admin", "reviewer", "auditor"):
+        data["users"] = [
+            {
+                "id": u.id,
+                "name": u.name,
+                "role": u.role,
+                "active": u.active,
+                "pending": not u.password and not u.external_id,
+            }
+            for u in db.query(User).order_by(User.name).limit(200)
+        ]
+        data["audit"] = [
+            {"kind": e.kind, "created": e.created, "actor": e.actor, "ref": e.ref}
+            for e in db.query(Event).order_by(Event.id.desc()).limit(40)
+        ]
+    if actor.role == "admin":
+        data["policies"] = [
+            policy_view(p)
+            for p in db.query(Policy).order_by(Policy.version.desc()).limit(15)
+        ]
+    if before:
+        jobs = jobs.filter(Job.created <= before)
+    data["pending"] = [
+        summary(job)
+        for job in jobs.filter(
+            Job.stage.in_(("WAITING", "READY")), Job.created > now() - 300
+        )
+        .order_by(Job.created)
+        .limit(80)
+    ]
+    data["counts"] = dict(
+        jobs.with_entities(Job.stage, func.count())
+        .filter(Job.created >= now() - 86400)
+        .group_by(Job.stage)
+        .all()
+    )
+    if stage:
+        jobs = jobs.filter(Job.stage == stage)
+    if decision:
+        jobs = jobs.filter(Job.decision == decision)
+    if identifier:
+        jobs = jobs.filter(Job.id.startswith(identifier))
+    data["jobs"] = [
+        summary(job)
+        for job in jobs.order_by(Job.created.desc(), Job.id.desc())
+        .offset(offset)
+        .limit(30)
+    ]
+    return data

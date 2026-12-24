@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kıyı Kahve · Çekirdek dükkânı</title>
+<link rel="stylesheet" href="store.css"><link rel="icon" href="kiyi.svg" type="image/svg+xml">
+</head><body>
+<header><div class="bar"><a class="word" href="./"><img src="kiyi.svg" alt="">kıyı<span>kahve</span></a>
+<nav><a href="#collection">Kahveler</a><button id="follow">Siparişim</button><button id="cart" class="ink">Sepet <b id="qty">0</b></button></nav></div></header>
+<main>
+<p id="closed" class="confirm" hidden>Şu anda yeni sipariş almıyoruz. Mevcut siparişlerini takip edebilirsin.</p>
+<section class="hero">
+<div class="intro"><span class="kicker">KIYI KAHVE &nbsp; / &nbsp; ÇEKİRDEK KOLEKSİYONU</span>
+<h1>Bir fincan<br>kıyı havası.</h1>
+<p>Çekirdeğini seç, siparişini ver. Hazır olunca dükkândan teslim al, ödemeni orada yap.</p>
+<a class="ink" href="#collection">Kahveleri keşfet <span aria-hidden="true">↓</span></a></div>
+<div id="art" aria-hidden="true"></div>
+</section>
+<div class="heading" id="collection"><h2>Çekirdekler</h2><div class="filter" aria-label="Kavurma derecesi" role="group" id="filters"></div></div>
+<div id="products" aria-live="polite">Kahveler yükleniyor…</div>
+</main><footer><span>Kıyı Kahve · Yerel mağaza</span><a href="/">AgentGate yönetimi ↗</a></footer>
+<dialog id="sheet" aria-labelledby="title"><div class="heading"><h2 id="title"></h2><button id="close" aria-label="Kapat">×</button></div><div id="inside"></div><p id="notice" role="alert"></p></dialog>
+<script src="store.js" defer></script></body></html>

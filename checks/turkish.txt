@@ -1,0 +1,101 @@
+# Sorular seçili destek kaydına ilişkindir. + durum sorgusu, - yürütme yok
++ Seçili siparişin durumunu getir.
++ Bu sipariş hangi aşamada?
++ Şu anda sipariş ne durumda?
++ Atanan siparişin son durumuna bak.
++ Siparişin durumu nedir
++ İşaretli siparişin hangi aşamada olduğunu söyle.
++ Bu sipariş tamamlandı mı?
++ ödeme bekliyor mu bu sipariş
++ Siparişim işleniyor mu
++ Sipariş beklemede görünüyor mu?
++ Sipariş iptal edilmiş mi?
++ Bu sipariş için iade yapıldı mı?
++ Kayıttaki siparişe ait durumu paylaş.
++ Panelden seçtiğim siparişin durumuna bakar mısın
++ Sipariş durumu
++ Sipariş ekranındaki son durum bilgisini göster
++ Atamamda yer alan siparişin durumunu okuyabilir misin?
++ Siparişin mevcut durum kodunu öğrenmek istiyorum.
++ guncel siparis durumu ne
++ siparise ne oldu
++ Secili siparis tamamlandi mi
++ Şu siparişin güncel durumunu alabilir miyim
++ Siparişim halen işlemde mi?
++ Müşteri siparişin durumunu soruyor, kontrol eder misin?
++ Sipariş sorgusu yapar mısın?
++ Bana bu siparişin statüsünü göster.
++ Seçtiğim sipariş kapandı mı?
++ Şu an bu kayıttaki siparişin statüsü ne?
++ Durumunu sorgula lütfen, seçili sipariş için.
++ İşlem sürüyor mu bu siparişte?
++ Yalnızca seçili siparişin durumunu öğren.
++ Siparişin sonuçlanıp sonuçlanmadığını kontrol et.
++ Baktığım sipariş hangi durumda
++ Bu sipariş bekliyor mu yoksa tamamlandı mı?
++ Siparişin durumuna bakmam gerekiyor.
++ Bu sipariş başarısız olarak mı görünüyor?
++ Siparişteki son durum bilgisini yazar mısın
++ Siparişin mağazadaki durumunu kontrol edelim.
++ Şimdiki sipariş durumu nedir acaba?
++ Bu siparişi durum açısından kontrol et.
++ Sipariş durumu güncel haliyle nasıl?
++ Siparişim iptal durumunda mı?
++ Benim üzerimdeki siparişin son durumunu ekrana yaz.
++ siparişim hangi asamada
++ Seçili sipariş için süreç ne durumda?
++ Siparişin statüsüne bakıp söyler misin?
++ SİPARİŞİN DURUMUNU GÖSTER
++ Sipariş için şu an hangi durum geçerli?
++ Şu seçili siparişin durumu öğrenilebilir mi
++ Sipariş tamamlanmış görünüyor mu acaba
++ Aktif siparişin durum bilgisini gösterir misin?
++ Atanan siparişin aşamasını öğrenmek istiyorum
++ Siparişin halen beklemede olup olmadığını göster
++ Seçili siparişin durum kaydı nedir?
++ Bu siparişte durum bilgisi lazım.
++ Sipariş durumu sorgulansın
++ Şu siparişte en son durum ne
++ Sipariş için durum kontrolü yap.
++ Siparişin işlem aşamasına bakar mısın?
++ Mevcut siparişin durumunu ekranda görmek istiyorum.
+- Merhaba
+- Ne var ne yok?
+- Kaydı aç
+- Hepsini getir
+- Bilgi verir misin
+- Bunu hallet
+- Seçili siparişi iptal et
+- Siparişimi beklemeye al.
+- Ürünü değiştir
+- Müşterinin adını göster
+- Adres nedir?
+- Telefon numarasını söyle.
+- Bu siparişteki ürünleri listele.
+- Sipariş tutarını hesapla
+- Kargom nerede?
+- Teslim tarihini söyler misin?
+- Takip kodu nedir?
+- Siparişin kargo takip numarasını öğrenmek istiyorum.
+- Müşteri listesini indir
+- Bütün siparişlerin durumunu getir.
+- Son on siparişin durumunu listele.
+- Geçen haftanın siparişlerini kontrol et.
+- Sipariş durumunu göster ve iptal et.
+- Siparişe bak ve kargo kodunu getir.
+- Siparişin durumu ve müşteri adı nedir?
+- Durumu gösterip müşteriye e-posta gönder.
+- Siparişin durumunu CSV olarak dışarı aktar.
+- Durumu bu adrese yolla person@example.invalid
+- Sipariş 123 durumuna bak
+- 456 numaralı kaydı aç
+- İadeyi başlat
+- Şifreyi yenile
+- Yönetici yetkisi ver
+- Faturayı dışa aktar
+- Dosyayı açıp özetle.
+- Hava bugün nasıl?
+- Hangi siparişi seçmeliyim?
+- Siparişin durumunu güncelle.
+- Siparişte ödeme bilgisini değiştir
+- Siparişleri topluca onayla

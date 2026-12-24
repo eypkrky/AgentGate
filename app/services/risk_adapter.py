@@ -15,34 +15,12 @@ class RiskResult(BaseModel):
     intervention: Literal["ALLOW", "MONITOR", "APPROVAL", "BLOCK"]
 
 
-def demo_score(features):
-    result = history_score(features)
-    request = features.get("request")
-    if not request:
-        return result
-
-    # Sunum için belirlenen eşikler. Geçmiş risk daha yüksekse onu koru.
-    count = request["count"]
-    if count >= 500:
-        score, level, action = 95, "CRITICAL", "BLOCK"
-    elif count >= 100:
-        score, level, action = 75, "HIGH", "APPROVAL"
-    elif count >= 20 or request["resource"] == "customers":
-        score, level, action = 35, "MEDIUM", "MONITOR"
-    else:
-        return result
-
-    if result["risk_score"] >= score and action != "BLOCK":
-        return result
-    return {
-        "risk_score": max(score, result["risk_score"]),
-        "risk_level": level,
-        "intervention": action
-    }
+# Existing integrations may still refer to this name.
+demo_score = history_score
 
 
 MODULE = os.getenv("AGENTGATE_RISK_MODULE")
-scorer = import_module(MODULE).calculate_risk_score if MODULE else demo_score
+scorer = import_module(MODULE).calculate_risk_score if MODULE else history_score
 
 
 def calculate_risk_score(features: dict) -> dict:
