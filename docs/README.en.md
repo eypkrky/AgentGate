@@ -21,7 +21,7 @@ The repository includes **Kıyı Kahve**, a small pickup store. You can create o
 
 ## Desktop tools
 
-Run `AgentGate.bat` to open the local dashboard. Under **Araç yetkileri**, grant an agent permission to read, create or replace one UTF-8 file (`files.read`, `files.create`, `files.update`) or run a predefined Python diagnostic (`process.run`). Each write and diagnostic requires independent approval. The reviewer can compare both versions before a replacement. Stale updates are rejected. [Setup and permission guide](ACTIONS.md) · [Review screenshot](assets/file-review.png)
+Run `AgentGate.bat` to open the local dashboard. Under **Araç yetkileri**, grant an agent permission to read, create or replace one UTF-8 file (`files.read`, `files.create`, `files.update`) or run a predefined Python diagnostic (`process.run`). Each write and diagnostic requires independent approval. The reviewer can compare both versions before a replacement. Stale updates are rejected. An approved `files.delete` request moves a file to [quarantine](assets/quarantine.png). Only an administrator can restore the original name. Restoration refuses name conflicts and revokes previous grants to that file. [Setup and permission guide](ACTIONS.md) · [Review screenshot](assets/file-review.png)
 
 ## Order example
 

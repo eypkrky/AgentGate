@@ -43,6 +43,21 @@ flowchart TD
 
 `execute_write` önce kalıcı `RUNNING` kaydını alır. Son yetki kontrolü ve dosyayı yazma işlemi aynı veritabanı kilidi altında yapılır. Güncelleme sırasında eski sürüm, dosya kimliği ve tam içerik kontrol edilir. İki AgentGate işlemi aynı eski sürümün üzerine yazamaz. Dosya sistemi ile veritabanı ayrı çalışır. Sunucu yazma sırasında kesilirse işlemi otomatik olarak yinelemez. [İşletim sınırları](ACTIONS.md#dosya-yazma-denemesi) özellikle aynı dizinde dışarıdan düzenleme yapılırken önemlidir.
 
+### Karantina kaydı
+
+[Dosya karantinası](../app/product/quarantine.py) ayrı bir `files.delete` yetkisi kullanır. İnceleme için anlık sürüm bellekte tutulur. Onay ve çalıştırma sırasında dosyanın kimliği ve baytları tekrar karşılaştırılır. Her sürüme rastgele bir kayıt kimliği ayrılır. `quarantine_items` tablosunda dosya adı, SHA-256 özeti, boyut, zaman, çalışma alanı ve işlem kimliği saklanır. İçerik ayrılmış alt klasörde kalır.
+
+| Durum | Anlamı |
+|---|---|
+| `MOVING` | Kurtarma kaydı kalıcı hâle geldi. Taşıma sonlandırılamadıysa kayıt doğrulanarak kurtarılabilir. |
+| `HELD` | Onaylanan dosya çalışma alanından kaldırıldı. |
+| `RESTORING` | Yönetici geri yüklemeyi başlattı. Aynı ada yönelik ajan istekleri engellenir. |
+| `RESTORED` | Dosya özgün adına döndü ve eski yetkiler kapatıldı. |
+| `CHECK` | Kesinti sonrasında otomatik doğrulama yapılamadı. Yönetici incelemesi gerekir. |
+| `FAILED` | Karantinaya taşıma başarısız oldu. |
+
+Yeniden başlatmada [kurtarma kodu](../app/product/recovery.py) yarım kalan geri yüklemeleri inceler. Disk işlemini tekrar etmez. [Yönetici uçları](../app/product/admin.py) dosyayı yalnızca kayıtlı ada ve kayıtlı çalışma alanına geri taşır. Karantina kaydı normal işlem geçmişinden bağımsızdır.
+
 ## Politika ve ölçüm
 
 İlk kurulumda on dakikalık pencerede 12. farklı kaynak izlemeye, 18. farklı kaynak onaya gider. 20 farklı kaynağın üzeri veya 60 çağrıdan sonraki yeni istek engellenir. Yetki eksikliği tek başına engel oluşturur. Ek risk kuralları daha sıkı bir karar üretebilir.

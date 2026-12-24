@@ -23,6 +23,7 @@ Yönetici olarak **Kullanıcılar** bölümünden bir destek çalışanı ve ger
 | `files.read` | Örneğin `ornek.txt` için süreli yetki. İstenirse her istekte ayrıca onay. | **Çalıştır** düğmesi metni bir kez gösterir. Hacim kuralları isteği onaya gönderebilir. |
 | `files.create` | Henüz bulunmayan bir ad, örneğin `rapor.txt` | Yazılacak metni önerir. Dosya mevcutsa oluşturma durur. |
 | `files.update` | Var olan dosyanın adı | Yeni metnin tamamını önerir. Onay sorumlusu iki sürümü görür. |
+| `files.delete` | Çalışma alanındaki tek bir metin dosyası | Onay ve çalıştırma sonrasında dosya karantinaya taşınır. |
 | `process.run` | `python.version` veya `python.platform` | **Onay iste** düğmesi bekleyen talep oluşturur. Her istekte ayrı kişi onayı gerekir. |
 
 Dosya adı İngilizce harf veya rakamla başlamalıdır. Devamında İngilizce harf, rakam, alt çizgi ve tire kullanılabilir. Gövde en fazla 75 karakter olabilir. Yalnızca üst dizindeki `.txt` ve `.md` uzantılı, en fazla 64 KiB boyutunda UTF-8 metinler okunur. Alt dizin, bağlantı, ikili içerik ve ayrılmış aygıt adları reddedilir. Yetki dosya adına bağlıdır. Aynı adla değiştirilen metnin güncel içeriği okunur.
@@ -45,6 +46,25 @@ Komutlar AgentGate sunucusunun Python sürümünü veya platform kodunu gösteri
 
 **Dosya sistemi** · Oluşturma işlemi mevcut adı değiştirmeyen sabit bağlantı desteği gerektirir. Güncelleme aynı klasörde hazırlanır ve son sürüm kontrolünden sonra tek adımda hedefin yerini alır. Geçici dosya yazma işlemi ancak onaydan sonra başlar. AgentGate kendi yazma işlemlerini sıraya koyar. Başka uygulamaların aynı dizinde yaptığı değişiklikleri kilitlemez. Son kontrol ile dosya değişimi arasında dışarıdan yazma olasılığı bulunduğundan yalnızca güvenilir bir çalışma dizini kullanın. Kesintide sonuç belirsizse önce diski kontrol edin. Kritik dosyaların yedeğini ayrı tutun.
 
+### Karantina ve geri yükleme
+
+1. Yönetici **Araç yetkileri → Dosyayı karantinaya taşı → Yetki ver** ekranında bir ajan ve tam dosya adı seçer. Oluşturma, okuma ve değiştirme yetkileri bu işlemi kapsamaz. Deneme için **Dosya yazma denemesi** bölümünde oluşturduğunuz dosyayı kullanabilirsiniz.
+2. Çalışan ilgili yetkide **Onay iste** düğmesine basar. İnceleyici **Onay kutusu** bölümünde dosya adını, boyutunu, son değişiklik zamanını ve çalışanın görevini kontrol eder. Silme isteği dosya içeriğini göstermez.
+3. Onay verilince çalışan talebi yeniden açıp **Karantinaya taşı** düğmesine basar veya yetkili ajan çalıştırma çağrısı yapar. Dosya değiştiyse, taşındıysa ya da yetki geçersizse işlem durur. Onay tek kullanımlıktır.
+4. Yönetici **Karantina** bölümünde doğru kaydı seçer. Aynı dosya adına ait farklı sürümleri kayıt kimliği ve zamanından ayırt edebilir. **Geri yükle → Geri yüklemeyi onayla** ile doğrulanan kopyayı özgün adına geri taşır.
+5. Başarılı geri yükleme, aynı dosya adına tanımlanmış ajan yetkilerini, ilgili geçici kodları ve açık talepleri kapatır. İhtiyaç varsa yeni yetki verin. Karantina kaydı, onay kararları ve geri yükleme olayları **Denetim** ekranından izlenebilir.
+
+![Doğrulanmış bir dosya ve aynı adı kullanan yeni dosyaya ait uyarı](assets/quarantine.png)
+
+| Durum | Yönetici ne yapmalı? |
+|---|---|
+| Doğrulandı | Kayıt kimliğini ve zamanı kontrol edip doğru sürümü geri yükleyin. |
+| Ad kullanımda | Hedefteki dosyayı önce güvenle başka bir adla saklayın, ardından listeyi yenileyin. Sistem üzerine yazmaz. |
+| Kopya eksik, içerik değişti veya doğrulanamadı | Dosya alanını, izinleri ve yedeği inceleyin. Uygulama bu kopyayı geri yüklemeyi reddeder. |
+| Kontrol gerekli | [Kesinti kılavuzundaki](OPERATIONS.md#karantina-kayıtları) adımları izleyin. |
+
+Karantinada otomatik süre sonu ve kalıcı silme işlemi yoktur. Kopyalar aynı diskte yer tutar. İşletim sistemi üzerinden bu klasöre erişebilen kullanıcılar da içeriği görebilir. Klasörün erişim izinlerini kısıtlayın ve dosyaları veritabanından ayrı yedekleyin.
+
 ## 3. Dış ajanı bağlayın
 
 Yönetici **Ajanlar → API anahtarı** ile ilgili ajanın anahtarını oluşturur. Anahtar yenilemek eski anahtarı ve bekleyen işleri geçersiz kılar. Destek çalışanı **Araç yetkileri → Ayrıntı → Geçici erişim ver** ile tek kaynak için en fazla beş dakika geçerli bir kod alır. Çalışan oturumunu açık tutmalıdır. Yetki veya oturum daha erken sona ererse kod da sona erer. Sipariş erişimi için oluşturulan kod masaüstü araçlarına geçmez.
@@ -55,7 +75,7 @@ MCP istemcisinin güvenilir başlatıcısına aşağıdaki değerleri verin. Sı
 |---|---|
 | `AGENTGATE_AGENT_ID` | Ayrıntı ekranındaki ajan kimliği |
 | `AGENTGATE_ASSIGNMENT` | Aynı ekrandaki atama kimliği |
-| `AGENTGATE_TOOL` | Yetkiyle eşleşen `files.read`, `files.create`, `files.update` veya `process.run` |
+| `AGENTGATE_TOOL` | Yetkiyle eşleşen `files.read`, `files.create`, `files.update`, `files.delete` veya `process.run` |
 | `AGENTGATE_AGENT_KEY` | Yönetici tarafından üretilen gizli ajan anahtarı |
 | `AGENTGATE_DELEGATION` | Çalışanın verdiği geçici gizli kod |
 
@@ -63,7 +83,7 @@ MCP istemcisinin güvenilir başlatıcısına aşağıdaki değerleri verin. Sı
 
 | MCP çağrısı | Sonuç |
 |---|---|
-| `request_action` | Yazma araçları yalnız `{"text":"Önerilen tam metin"}` kabul eder. Diğer araçlar parametresizdir. Açık talep varsa durumunu okur. Yeni metin için önce açık isteği sonuçlandırın. |
+| `request_action` | Yazma araçları yalnız `{"text":"Önerilen tam metin"}` kabul eder. Karantina dahil diğer araçlar parametresizdir. Açık talep varsa durumunu okur. Yeni metin için önce açık isteği sonuçlandırın. |
 | `check_action` | Son talebin durumunu okur. Çıktıyı tekrarlamaz. |
 | `execute_approved` | Son talep `READY` durumundaysa yetkiyi yeniden denetleyerek çalıştırır. Onay veremez. |
 
@@ -100,6 +120,18 @@ Onay sorumlusu kendi oturumunda `GET /v1/requests/{id}` ile `proposal.text` ve g
 ```
 
 Onaylanan işlem `POST /v1/requests/{id}/execute` ile boş bir JSON nesnesi gönderilerek bir kez çalıştırılır. Bu aşamada metin veya dosya adı gönderilemez. `FILE_EXISTS` ad çakışması, `FILE_CHANGED` geçersiz sürüm, `PROPOSAL_LOST` kaybolmuş taslak anlamına gelir. Eski isteği yeni içerikle tekrar kullanmayın.
+
+### Karantina API çağrıları
+
+Ajan, yönetici tarafından tanımlanmış `files.delete` yetkisiyle `POST /v1/requests` çağırır. İstemci dosya yolu, komut, içerik veya hedef klasör göndermez.
+
+```json
+{"agent":"<ajan kimliği>","tool":"files.delete","assignment":"<silme yetkisi kimliği>"}
+```
+
+İnceleyici `proposal.kind` alanında `quarantine` değerini görür. Aynı inceleme protokolüyle önizleme kimliğini kullanır. Onay sonrasında `execute_approved` veya `POST /v1/requests/{id}/execute` çağrılır.
+
+Yalnızca yönetici oturumu `GET /v1/quarantine?offset=0` ile sayfa başına 20 kayıt görebilir. `POST /v1/quarantine/{id}/restore` gövdesi boş bir JSON nesnesidir. Buradaki kimlik karantina listesindeki `id` alanıdır. Başka bir hedef adı kabul edilmez. MCP bağlantısı geri yükleme aracı sunmaz.
 
 ## Yeni araç ekleme
 

@@ -10,7 +10,7 @@
   <a href="docs/README.en.md">English</a>
 </p>
 
-**AgentGate**, bağlı ajanların araç isteklerini çalıştırmadan önce denetler. Sunucu işlemden önce kimliği, hedefi, süreyi ve kotayı kontrol eder. Dosya oluşturma veya değiştirme isteğinde ayrı bir kişinin yazılacak metni inceleyip onaylaması gerekir.
+**AgentGate**, bağlı ajanların araç isteklerini çalıştırmadan önce denetler. Sunucu işlemden önce kimliği, hedefi, süreyi ve kotayı kontrol eder. Dosya oluşturma, değiştirme ve karantinaya taşıma işlemleri ayrı bir kişinin onayını gerektirir.
 
 İstekler [REST API veya MCP](docs/ACTIONS.md) üzerinden gelir. AgentGate dışında doğrudan dosyalara, terminale veya başka araçlara erişen uygulamalar bu denetimin dışında kalır. [Kıyı Kahve](docs/KIYI.md) aynı karar motorunu kullanan örnek mağazadır.
 
@@ -26,10 +26,11 @@
 | `files.read` | Ayrılmış klasörde tek bir UTF-8 metni | İzleme |
 | `files.create` | Henüz bulunmayan bir metin dosyası | Ayrı kişi onayı |
 | `files.update` | Onaya sunulan sürümü korunmuş bir metin dosyası | Ayrı kişi onayı |
+| `files.delete` | İncelenen dosya sürümünü karantinaya taşıma | Ayrı kişi onayı |
 | `process.run` | Python sürümü veya işletim sistemi türü | Ayrı kişi onayı |
 | `orders.get_status` | Çalışana atanmış bir sipariş | Yetki kontrolü |
 
-[Dosya yazma denemesi](docs/ACTIONS.md#dosya-yazma-denemesi) için her araca ayrı yetki verin. Hedefi yönetici belirler. Ajan yalnızca metni önerebilir. Kayıtsız araçlar ve tanımsız parametreler engellenir. [Yeni araç ekleme](docs/ACTIONS.md#yeni-araç-ekleme) sunucu tarafında yapılır.
+[Dosya yazma denemesi](docs/ACTIONS.md#dosya-yazma-denemesi) için her araca ayrı yetki verin. Hedefi yönetici belirler. Ajan yazılacak metni önerebilir. [Karantinaya alınan dosyaları](docs/ACTIONS.md#karantina-ve-geri-yükleme) yalnızca yönetici geri yükleyebilir. Kayıtsız araçlar ve tanımsız parametreler engellenir. [Yeni araç ekleme](docs/ACTIONS.md#yeni-araç-ekleme) sunucu tarafında yapılır.
 
 ### Örnek karar dağılımı · Kıyı Kahve
 
