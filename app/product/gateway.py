@@ -10,15 +10,12 @@ from pydantic import Field
 
 from .auth import Body, human, identify, session
 from .behavior import baseline, control, measure
-from .decisions import Control, decide, escalate
-from .firewall import evaluate_rules
+from .firewall import inspect_request
 from .inspector import (
     get_taint,
-    has_high_confidence_secret,
     inspect_payload,
     record_taint,
     redact_payload,
-    scan_egress_urls,
     scan_payload_injection,
     taint_control,
 )
@@ -325,10 +322,10 @@ def execute_write(db, request, response, job_id):
         return summary(job)
     elapsed = round((time.perf_counter() - started) * 1000, 2)
     redacted_findings: dict[str, int] = {}
-    if (
-        action.tool.classification in ("read_untrusted", "egress")
-        or action.tool.name.startswith("mcp_")
-    ):
+    if action.tool.classification in (
+        "read_untrusted",
+        "egress",
+    ) or action.tool.name.startswith("mcp_"):
         result, redacted_findings, blocked = _inspect_egress(
             db, job, action, result, elapsed, response
         )
@@ -478,81 +475,25 @@ def submit(
 
     t = now()
     features = measure(db, actor.user, agent.id, target, actor.session, t)
-    floor = control(features, policy)
-    if action:
-        floor = action.floor(floor)
-
     taint = get_taint(db, actor.session)
-    fw = evaluate_rules(
+    report = inspect_request(
         db,
+        action=action,
         tool=data.tool,
         resource=resource_label,
         agent_id=agent.id,
-        tainted=taint is not None,
+        taint=taint,
+        arguments=data.arguments,
+        task=data.task,
+        volume=control(features, policy),
+        scorer=lambda: baseline(features),
     )
-    if fw.control is not None:
-        floor = escalate(floor, fw.control)
-    t_ctrl = (
-        taint_control(taint, action.tool.classification) if action else None
+    fw, risk = report.rule, report.risk
+    ingress_findings, dlp_blocked, url_violations = (
+        report.findings,
+        report.dlp_blocked,
+        report.urls,
     )
-    if t_ctrl is not None:
-        floor = escalate(floor, t_ctrl)
-
-    ingress_findings = {}
-    if data.arguments:
-        ingress_findings.update(inspect_payload(data.arguments))
-    if data.task:
-        for k, v in inspect_payload(data.task).items():
-            ingress_findings[k] = ingress_findings.get(k, 0) + v
-
-    dlp_blocked = bool(
-        ingress_findings
-        and fw.dlp_mode != "OFF"
-        and (fw.dlp_mode == "BLOCK" or has_high_confidence_secret(ingress_findings))
-    )
-    if dlp_blocked:
-        floor = escalate(
-            floor,
-            Control(
-                "BLOCK",
-                "DLP_BLOCKED",
-                "İstek içeriğinde hassas veri veya gizli anahtar tespit edildi.",
-                95,
-                "CRITICAL",
-            ),
-        )
-    elif ingress_findings and fw.dlp_mode in ("MONITOR", "REDACT"):
-        if fw.dlp_mode == "REDACT":
-            floor = escalate(
-                floor,
-                Control(
-                    "APPROVAL",
-                    "DLP_REVIEW",
-                    "İstek içeriğinde hassas veri tespit edildi; onay gerekli.",
-                    75,
-                    "HIGH",
-                ),
-            )
-
-    url_violations: list[str] = []
-    if data.arguments and (
-        data.tool.startswith("mcp_")
-        or (action is not None and action.tool.classification == "egress")
-    ):
-        url_violations = scan_egress_urls(data.arguments)
-        if url_violations:
-            floor = escalate(
-                floor,
-                Control(
-                    "BLOCK",
-                    "SSRF_BLOCKED",
-                    "İstek parametrelerinde güvensiz veya iç ağ adresi tespit edildi.",
-                    95,
-                    "CRITICAL",
-                ),
-            )
-
-    risk = decide(allowed, floor, lambda: baseline(features))
     if arg_error and risk["intervention"] != "BLOCK":
         risk.update(
             intervention="BLOCK",
@@ -588,7 +529,11 @@ def submit(
         risk["url_violations"] = url_violations
     if fw.rule_id or fw.guardrail:
         risk["firewall"] = fw.summary()
-    if taint is not None and action and action.tool.classification in ("write", "exec", "egress"):
+    if (
+        taint is not None
+        and action
+        and action.tool.classification in ("write", "exec", "egress")
+    ):
         risk["taint"] = {
             "severity": taint.severity,
             "source_tool": taint.source_tool,

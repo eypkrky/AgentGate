@@ -11,15 +11,18 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import Field
 
 from .auth import Body, admin, session
-from .decisions import ORDER, Control
+from .decisions import ORDER, Control, decide, escalate
 from .inspector import (
     DLP_MODES,
+    has_high_confidence_secret,
     inspect_payload,
     scan_egress_urls,
     scan_payload_injection,
+    taint_control,
     taint_summary,
 )
 from .store import FirewallRule, Job, SessionTaint, audit, lock, now, uid
+from .tools import Action
 
 router = APIRouter(prefix="/v1/firewall")
 
@@ -185,6 +188,74 @@ def evaluate_rules(
     return Evaluation(control=None, dlp_mode="REDACT")
 
 
+@dataclass(frozen=True)
+class Inspection:
+    rule: Evaluation
+    findings: dict[str, int]
+    urls: list[str]
+    dlp_blocked: bool
+    risk: dict
+
+
+def inspect_request(
+    db, *, action, tool, resource, agent_id, taint, arguments, task, volume, scorer
+):
+    """Same policy path for admission and side-effect-free simulation."""
+    rule = evaluate_rules(
+        db, tool=tool, resource=resource, agent_id=agent_id, tainted=taint is not None
+    )
+    classification = action.tool.classification if action else ""
+    floor = action.floor(volume) if action else volume
+    for extra in (rule.control, taint_control(taint, classification)):
+        if extra:
+            floor = escalate(floor, extra)
+    findings = inspect_payload((arguments, task))
+    blocked = bool(
+        findings
+        and rule.dlp_mode != "OFF"
+        and (rule.dlp_mode == "BLOCK" or has_high_confidence_secret(findings))
+    )
+    if blocked:
+        floor = escalate(
+            floor,
+            Control(
+                "BLOCK",
+                "DLP_BLOCKED",
+                "İstek içeriğinde hassas veri veya gizli anahtar tespit edildi.",
+                95,
+                "CRITICAL",
+            ),
+        )
+    elif findings and rule.dlp_mode == "REDACT":
+        floor = escalate(
+            floor,
+            Control(
+                "APPROVAL",
+                "DLP_REVIEW",
+                "İstek içeriğinde hassas veri tespit edildi. Onay gerekli.",
+                75,
+                "HIGH",
+            ),
+        )
+    urls = []
+    if arguments and (tool.startswith("mcp_") or classification == "egress"):
+        urls = scan_egress_urls(arguments)
+        if urls:
+            floor = escalate(
+                floor,
+                Control(
+                    "BLOCK",
+                    "SSRF_BLOCKED",
+                    "İstek parametrelerinde güvensiz veya iç ağ adresi tespit edildi.",
+                    95,
+                    "CRITICAL",
+                ),
+            )
+    return Inspection(
+        rule, findings, urls, blocked, decide(action is not None, floor, scorer)
+    )
+
+
 def rule_view(rule: FirewallRule) -> dict:
     return {
         "id": rule.id,
@@ -223,6 +294,8 @@ class EvaluateInput(Body):
     resource: str = Field(default="", max_length=120)
     agent_id: str | None = Field(default=None, pattern="^[a-f0-9]{32}$")
     tainted: bool = False
+    severity: Literal["CLEAN", "UNTRUSTED", "INJECTION_SUSPECT"] = "CLEAN"
+    review: bool = False
     sample_text: str = Field(default="", max_length=65536)
 
 
@@ -440,31 +513,34 @@ def dry_run(
     actor=Depends(_supervisor),
     db=Depends(session),
 ):
-    evaluation = evaluate_rules(
+    tool = request.app.state.registry.tools.get(data.tool)
+    action = Action(tool, data.resource, "", data.review) if tool else None
+    severity = (
+        "UNTRUSTED" if data.tainted and data.severity == "CLEAN" else data.severity
+    )
+    taint = SessionTaint(severity=severity) if severity != "CLEAN" else None
+    report = inspect_request(
         db,
+        action=action,
         tool=data.tool,
         resource=data.resource,
         agent_id=data.agent_id,
-        tainted=data.tainted,
-    )
-    tool = request.app.state.registry.tools.get(data.tool)
-    minimum = tool.minimum.action if tool else "BLOCK"
-    rule_action = evaluation.control.action if evaluation.control else "ALLOW"
-    url_violations = scan_egress_urls(data.sample_text) if data.sample_text else []
-    final_action = max((minimum, rule_action), key=ORDER.index)
-    if url_violations:
-        final_action = "BLOCK"
-    dlp_findings = inspect_payload(data.sample_text) if data.sample_text else {}
-    injection_signals = (
-        scan_payload_injection(data.sample_text) if data.sample_text else []
+        taint=taint,
+        arguments=data.sample_text,
+        task=None,
+        volume=Control("ALLOW", "SIMULATED", "Simülasyonda kota uygulanmadı."),
+        scorer=lambda: {"risk_level": "LOW", "risk_score": 0, "intervention": "ALLOW"},
     )
     return {
-        "decision": final_action,
-        "tool_minimum": minimum,
-        "rule": evaluation.summary(),
-        "dlp_findings": dlp_findings,
-        "injection_signals": injection_signals,
-        "url_violations": url_violations,
+        "decision": report.risk["intervention"],
+        "code": report.risk["reason_code"],
+        "tool_minimum": tool.minimum.action if tool else "BLOCK",
+        "rule": report.rule.summary(),
+        "dlp_findings": report.findings,
+        "injection_signals": scan_payload_injection(data.sample_text)
+        if data.sample_text
+        else [],
+        "url_violations": report.urls,
     }
 
 

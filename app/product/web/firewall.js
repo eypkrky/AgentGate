@@ -8,6 +8,8 @@ function firewallPanel(){
  const guardrails=state.fwRules?.guardrails||[]
  const taints=state.fwTaints?.items||[]
 
+ const agentOptions='<select name="agent_id">'+option("","Tüm ajanlar")+
+   (state.agents||[]).map(a=>option(a.id,a.name)).join("")+'</select>'
  const guardBadges=guardrails.map(g=>'<code>'+esc(g)+'</code>').join(" ")
  const createForm=isAdmin?block("Yeni güvenlik duvarı kuralı",form("fwRuleForm",
   '<div class="columns">'+
@@ -24,7 +26,7 @@ function firewallPanel(){
 
  const ruleRows=rules.map(r=>[
   r.priority,
-  '<strong>'+esc(r.name)+'</strong>'+(r.tainted_only?' <small class="pill MONITOR">Kirli oturum</small>':""),
+  '<strong>'+esc(r.name)+'</strong>'+(r.agent_id?'<small>'+esc(state.agents?.find(a=>a.id===r.agent_id)?.name||r.agent_id)+'</small>':"")+(r.tainted_only?' <small class="pill MONITOR">Kirli oturum</small>':""),
   '<code>'+esc(r.tool_pattern)+'</code> / <code>'+esc(r.resource_pattern)+'</code>',
   pill(r.action),
   '<code>'+esc(r.dlp_mode)+'</code>',
@@ -34,6 +36,7 @@ function firewallPanel(){
 
  const simResult=fwResult?
   '<div class="risk"><strong>Simülasyon · '+pill(fwResult.decision)+'</strong>'+
+   '<p>Karar kodu <code>'+esc(fwResult.code)+'</code></p>'+
    '<p>Araç tabanı: <code>'+esc(fwResult.tool_minimum)+'</code> · DLP kipi: <code>'+esc(fwResult.rule.dlp_mode)+'</code>'+
    (fwResult.rule.guardrail?' · Koruma deseni: <code>'+esc(fwResult.rule.guardrail)+'</code>':"")+
    (fwResult.rule.rule_name?' · Eşleşen kural: <strong>'+esc(fwResult.rule.rule_name)+'</strong>':"")+'</p>'+
@@ -47,11 +50,13 @@ function firewallPanel(){
    '<div class="tri">'+
     field("Araç",entry("tool","files.read","text",'maxlength="80"'))+
     field("Kaynak",'<input name="resource" maxlength="120" placeholder=".env veya notlar.txt">')+
-    field("Kirli oturum",'<input class="checkInput" name="tainted" type="checkbox">')+
+    field("Oturum",select("severity",option("CLEAN","Normal")+option("UNTRUSTED","Güvenilmeyen veri")+option("INJECTION_SUSPECT","Şüpheli yönlendirme")))+
+    field("Ajan kapsamı",agentOptions)+
+    field("Yetki ayrıca onay gerektiriyor",'<input class="checkInput" name="review" type="checkbox">')+
    '</div>'+
    field("Örnek içerik (isteğe bağlı · kaydedilmez)",'<textarea name="sample_text" rows="3" maxlength="65536" placeholder="DLP veya prompt injection denemesi için örnek metin..."></textarea>'),
    "Simüle et")+simResult,
-  "Herhangi bir araç çalıştırmadan kural, DLP ve yönlendirme sonucunu önizler.")
+  "Araç çalıştırılmaz. Gerçek erişim yetkisi, dosya durumu, parametre doğrulaması, kota ve davranış geçmişi simülasyona dahil değildir.")
 
  const taintRows=taints.map(t=>[
   '<code>'+esc(t.session.slice(0,10))+'</code>',
@@ -89,18 +94,21 @@ async function firewallAction(action,id){
  if(action==="fwToggle"){
   const [ruleId,next]=id.split("/")
   await api("firewall/rules/"+ruleId+"/toggle",{enabled:next==="true"})
+  fwResult=null
   await refresh()
   return toast("Kural güncellendi.")
  }
  if(action==="fwDelete"){
   if(!confirm("Bu güvenlik duvarı kuralı silinsin mi?"))return
   await api("firewall/rules/"+id+"/delete",{})
+  fwResult=null
   await refresh()
   return toast("Kural silindi.")
  }
  if(action==="fwClearTaint"){
   if(!confirm("Bu oturumun kirli veri işareti temizlensin mi?"))return
   await api("firewall/taints/"+id+"/clear",{})
+  fwResult=null
   await refresh()
   return toast("Oturum işareti temizlendi.")
  }
@@ -110,6 +118,7 @@ async function firewallSubmit(formId,data){
  if(formId==="fwRuleForm"){
   await api("firewall/rules",{
    name:data.name,
+   agent_id:data.agent_id||null,
    priority:Number(data.priority),
    enabled:true,
    tool_pattern:data.tool_pattern,
@@ -118,6 +127,7 @@ async function firewallSubmit(formId,data){
    action:data.action,
    dlp_mode:data.dlp_mode
   })
+  fwResult=null
   await refresh()
   return toast("Güvenlik duvarı kuralı kaydedildi.")
  }
@@ -129,6 +139,7 @@ async function firewallSubmit(formId,data){
   if(data.mode==="replace"&&!confirm("Mevcut "+state.fwRules.rules.length+" kuralın yerine paketteki "+parsed.rules.length+" kural konulacak. Devam edilsin mi?"))return
   const result=await api("firewall/import",{...parsed,mode:data.mode})
   $("detail").close()
+  fwResult=null
   await refresh()
   return toast(result.imported+" güvenlik duvarı kuralı içe aktarıldı.")
  }
@@ -136,9 +147,15 @@ async function firewallSubmit(formId,data){
   fwResult=await api("firewall/evaluate",{
    tool:data.tool,
    resource:data.resource||"",
-   tainted:data.tainted==="on",
+   severity:data.severity,
+   review:data.review==="on",
+   agent_id:data.agent_id||null,
    sample_text:data.sample_text||""
   })
   render()
+  const controls=$("fwEvalForm").elements
+  for(const name of ["tool","resource","severity","agent_id"])controls.namedItem(name).value=data[name]
+  controls.namedItem("review").checked=data.review==="on"
+  $("fwEvalForm").nextElementSibling?.scrollIntoView({block:"nearest"})
  }
 }

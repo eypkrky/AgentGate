@@ -114,10 +114,14 @@ def test_custom_rules_monotonic_and_crud(fw_env):
 
     # Support users cannot manage firewall rules
     assert e.staff.get("/v1/firewall/rules").status_code == 403
-    assert e.staff.post(f"/v1/firewall/rules/{rule_id}/delete", json={}).status_code == 403
+    assert (
+        e.staff.post(f"/v1/firewall/rules/{rule_id}/delete", json={}).status_code == 403
+    )
 
     # Delete rule
-    assert e.admin.post(f"/v1/firewall/rules/{rule_id}/delete", json={}).status_code == 200
+    assert (
+        e.admin.post(f"/v1/firewall/rules/{rule_id}/delete", json={}).status_code == 200
+    )
     assert all(
         r["id"] != rule_id for r in e.admin.get("/v1/firewall/rules").json()["rules"]
     )
@@ -223,3 +227,45 @@ def test_firewall_rule_export_and_atomic_import(fw_env):
     assert sim["decision"] == "BLOCK"
     assert "SSRF_INTERNAL_HOST" in sim["url_violations"]
 
+
+def test_simulator_and_gateway_share_input_controls(fw_env):
+    from test_inspector_dlp_taint import FAKE_AWS, VALID_IBAN
+
+    e = fw_env
+    gid = _grant(e, "files.update", "notlar.txt")
+    for text in ("Export " + FAKE_AWS, "Yeni metin", VALID_IBAN, "http://localhost/"):
+        simulation = e.admin.post(
+            "/v1/firewall/evaluate",
+            json={
+                "tool": "files.update",
+                "resource": "notlar.txt",
+                "sample_text": text,
+                "agent_id": e.agent,
+            },
+        ).json()
+        actual = _req(e, "files.update", gid, arguments={"text": text}).json()
+        assert simulation["decision"] == actual["decision"]
+    assert (e.folder / "notlar.txt").read_text(encoding="utf-8") == "Güvenli not."
+
+
+def test_simulator_context_and_agent_scope(fw_env):
+    e = fw_env
+    data = {"tool": "files.update", "resource": "notlar.txt"}
+
+    def simulate(**extra):
+        return e.admin.post("/v1/firewall/evaluate", json={**data, **extra}).json()
+
+    assert simulate(tainted=True)["decision"] == "APPROVAL"
+    result = simulate(severity="INJECTION_SUSPECT")
+    assert result["decision"] == "BLOCK" and result["code"] == "TAINT_INJECTION_BLOCK"
+    assert (
+        e.admin.post(
+            "/v1/firewall/rules",
+            json={"name": "One agent", "agent_id": e.agent, "action": "BLOCK"},
+        ).status_code
+        == 200
+    )
+    assert simulate()["decision"] == "APPROVAL"
+    assert simulate(agent_id=e.agent)["decision"] == "BLOCK"
+    assert simulate(tool="files.read", review=True)["decision"] == "APPROVAL"
+    assert simulate(tool="unknown.action")["decision"] == "BLOCK"
