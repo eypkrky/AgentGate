@@ -6,11 +6,11 @@ Bu sayfa güncel güvenlik duvarı sürümünün ölçümlerini ve bunların nas
 
 ## 0.6 geliştirme dalı (AI Güvenlik Duvarı)
 
-Eski demo ve Kıyı Kahve / iyzico katmanları çekirdekten tamamen kaldırılmıştır. Tüm savunma katmanları `app/product` altında toplanmıştır.
+Eski demo ve Kıyı Kahve / iyzico katmanları çekirdekten tamamen kaldırılmıştır. Sunucu denetimleri `app/product` altındadır. [Windows yalıtımı](ISOLATION.md) için `examples/windows_box.py` ve `isolated/worker.cjs` kullanılır.
 
 | Kontrol | Sonuç | Denenen kapsam |
 |---|---|---|
-| Yerel Python paketi | 148 test geçti | Windows, Python 3.11, geçici veritabanları (`test_workspace`, `test_actions`, `test_file_actions`, `test_quarantine`, `test_versions`, `test_insights`, `test_identity_flow`, `test_desktop_mcp`, `test_experiment`, `test_security_hardening`, `test_firewall_policy`, `test_inspector_dlp_taint`, `test_mcp_proxy`, `test_rule_history`, `test_rule_bundles`, `test_isolated_agent`) |
+| Yerel Python paketi | 159 test geçti | Windows, Python 3.11, geçici veritabanları (`test_workspace`, `test_actions`, `test_file_actions`, `test_quarantine`, `test_versions`, `test_insights`, `test_identity_flow`, `test_desktop_mcp`, `test_experiment`, `test_security_hardening`, `test_firewall_policy`, `test_inspector_dlp_taint`, `test_mcp_proxy`, `test_rule_history`, `test_rule_bundles`, `test_isolated_agent`, `test_windows_box`) |
 | 120 istekli pilot provası | 120 istek, 40 engel | Geçici CSV kaynağı (`checks/pilot.py`). `4 ALLOW`, `8 MONITOR`, `68 APPROVAL`, `40 BLOCK`. Yedekten dönüş doğrulandı (`restore_verified: true`), eski oturum reddedildi (`old_session_rejected: true`). |
 | JavaScript sözdizimi | 7 dosya geçti | `workspace.js`, `actions.js`, `versions.js`, `insights.js`, `firewall.js`, `worker.cjs`, `agent.js` (`node --check`) |
 | Statik analiz ve bağımlılık | 0 hata | `ruff check --select F,E,W,B --ignore E501,B008,B905` ve `pip check` |
@@ -33,12 +33,23 @@ Eski demo ve Kıyı Kahve / iyzico katmanları çekirdekten tamamen kaldırılm�
 - Geçici PostgreSQL 16.2 ile başlatılan seçkide toplam 26 test geçti. Geçiş testleri kendi SQLite dosyalarını kullanır. Kesilen işlemden sonra sürüm numarası korunur ve yeniden içe aktarmanın ardından geri alma çalışır.
 - Edge denemesinde 101 kural dışarı aktarılıp tekrar yüklendi. Geçersiz pakette tüm kurallar korundu. 65.536 karakterlik örnek kabul edildi. Hassas veri örneği hem gerçek istekte hem simülatörde engellendi. Yönetici v3’ten v2’ye döndüğünde yeni sürüm v4 oldu. 375 piksel genişlikte karşılaştırma ekranı da denendi.
 - `checks.agent_live` yerel Gemma 4 12B ile normal ve yalıtılmış kipte çalıştırıldı. Model Türkçe görev türünü seçti. Ana uygulama tam kaynak adıyla eşleştirdi. Çalıştırıcı dışında yazma metnini test sağladı. MCP üzerinden okuma, kapsam dışı takvim görevi, DLP engeli, ayrı inceleyici hesabı, tek çalıştırma, yetki iptali ve dosya sürüm kaydı doğrulandı. İnceleyici hesabını test betiği kullandı.
-- Windows başlatıcısı geçici bir dosyayı okudu. [Yalıtım testleri](../tests/test_isolated_agent.py) eksik çalışma zamanı, kaynak sınırları, geçersiz araç seçimi ve reddedilmiş talebin işlenmesini kapsar. Bağımsız güvenlik incelemesi ve işletim sistemi genelinde yalıtım kapsam dışındadır.
+- `Yalitilmis-Ajan.bat` geçici bir dosyayı yerel Gemma ve MCP ile okudu. Ayrı bir `--isolated` provasında Windows, doğrudan dosya okuma ve yazma erişimini reddetti. MCP ile aynı dosyanın okunması ve onaylanmış güncellemesi başarılı oldu.
+
+### Zorunlu Windows yalıtımı
+
+Windows x64, Python 3.11 ve Node.js 26 ile [işletim sistemi testleri](../tests/test_windows_box.py) ve [ajan testleri](../tests/test_isolated_agent.py) birlikte çalıştırıldı. Bu 23 test, yukarıdaki 159 teste dahildir.
+
+- Doğrudan Node işlemleriyle sınandı. Süreç izinli dosyayı okudu. Çalışma dizinine yazamadı, dışarıdaki deneme dosyasını okuyamadı veya değiştiremedi ve yanında dosya oluşturamadı. Ajan anahtarı sürecin ortamına aktarılmadı.
+- Süreç, erişebildiği bir deneme programını başlatamadı. Açık bir yerel TCP portuna bağlanma girişimi de erişim reddiyle sonuçlandı.
+- Windows kimliği veya alt süreç ilkesi doğrulanamadığında işlem başlamadı. Erişilebilen veya eksik deneme dosyası geçerli bir yalıtım kanıtı sayılmadı. Zaman aşımında işlem sonlandırıldı. Normal sürece geçiş ve araç çağrısı yapılmadı.
+- Denemeler başlatıcının yönettiği Node sürecini ve JavaScript betiğini kapsar. Bilgisayardaki tüm uygulamaların denetlenmesi ve bağımsız güvenlik incelemesi kapsam dışındadır.
 
 ## Tekrarlanabilir komutlar
 
 ```powershell
 npm.cmd ci --ignore-scripts --prefix isolated
+.\Yalitilmis-Ajan.bat --check
+.\.venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider tests/test_windows_box.py tests/test_isolated_agent.py
 .\AgentGate-Kontrol.bat
 .\.venv\Scripts\python.exe -B -m checks.agent_live --isolated
 .\Pilot-Kontrol.bat

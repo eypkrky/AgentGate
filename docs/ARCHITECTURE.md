@@ -23,11 +23,17 @@ flowchart TD
     L --> M["Yetkiyi tekrar kontrol et, yanıtı ilet ve işlem durumunu kaydet"]
 ```
 
+## Yönetilen Windows ajanı
+
+[Windows başlatıcısı](ISOLATION.md) yukarıdaki akışın MCP girişini kullanır. Yerel model görevi sınıflandırır. Python istemcisi işlem türünü görevde adı açıkça belirtilen kaynakla eşleştirir. [Windows katmanı](../examples/windows_box.py) ayrı bir düşük ayrıcalıklı AppContainer profili oluşturur. Profil doğrulaması ve dosya ile ağ erişimi kontrolleri geçince [Node çalıştırıcısı](../isolated/worker.cjs) ajan betiğini QuickJS içinde yürütür.
+
+Betik yalnızca bir araç sıra numarası veya vazgeçme kararı döndürür. Python istemcisi seçimi ilk eşleşmeyle ve güncel yetkilerle karşılaştırır. Herhangi bir uyuşmazlıkta araç çağrısı yapılmaz. Sunucu yalnızca kendi aldığı istekleri kaydeder. Windows’un doğrudan reddettiği erişim denemeleri sunucuda işlem kaydı oluşturmaz.
+
 ## Erişime kim karar veriyor?
 
 - **Destek çalışanı** atanmış araç ve kaynak için istek gönderir. Harici ajan ayrıca kendi anahtarını ve çalışan tarafından verilen kısa süreli yetkiyi sunar.
 - **Sunucu** araç kaydını, kapsamı, rolü, ajan sahibini, atamanın geçerliliğini ve kotayı kontrol eder. Aynı iş için yinelenen istek anahtarı ikinci teslim oluşturmaz.
-- **Yerel planlayıcı** yalnızca Türkçe sipariş komutlarında devreye girer. Öneri `orders.get_status`, `clarify` veya `unsupported` olabilir. Modelin serbest argüman vererek bir sipariş seçebileceği alan yoktur.
+- **Sunucudaki yerel planlayıcı** yalnızca Türkçe sipariş komutlarında devreye girer. Öneri `orders.get_status`, `clarify` veya `unsupported` olabilir. Modelin serbest argüman vererek bir sipariş seçebileceği alan yoktur.
 - **Onay sorumlusu** gerekçeli karar verir. Onay alan çalışan beş dakikalık işlem süresi içinde isteği yeniden çalıştırır. Oturum, ajan, atama, politika sürümü ve güncel kota tekrar denetlenir.
 - **Denetçi** sonuçlanmış işleri etiketleyebilir. Bir işlemi yapan veya onaylayan kişi aynı işlem için bağımsız etiket veremez.
 

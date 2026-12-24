@@ -4,6 +4,8 @@
 
 AgentGate yalnızca kendisine gelen istekleri çalıştırmadan önce denetler. Bir ajan kendi terminalini, dosya aracını, tarayıcısını veya başka bir API anahtarını doğrudan kullanabiliyorsa o işlemi AgentGate görmez. Zorunlu denetim için ajanı ayrı bir hesapta veya yalıtılmış bir ortamda çalıştırın. Yalnızca gerekli bağlantıyı açın. Bilgisayarın tamamına erişebilen bir ajan, aynı kullanıcının dosyalarına ve ortam değişkenlerine de erişebilir.
 
+JavaScript ajanında zorunlu denetim için [Windows yalıtım kılavuzunu](ISOLATION.md) izleyin. `.\Yalitilmis-Ajan.bat --check` komutuyla model veya anahtar kullanmadan Windows kısıtlarını sınayabilirsiniz. Sadece MCP bağlantısı kurmak harici bir uygulamanın Windows izinlerini değiştirmez.
+
 ## 1. Yerel paneli açın
 
 Windows'ta ilk kurulum için `Kurulum.bat`, ardından `AgentGate.bat` çalıştırın. Mevcut kurulumu güncellemeden önce [yedek alın](OPERATIONS.md). Başlangıçta veritabanı şeması güncellenir. Ajan dosyaları veritabanı yedeğine girmez.

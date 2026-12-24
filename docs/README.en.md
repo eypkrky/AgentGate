@@ -60,9 +60,11 @@ From the repository root on Windows with Python 3.11:
 .\AgentGate.bat
 ```
 
-The administrator can [compare and restore firewall revisions](assets/rule-history.png). Each rollback adds a revision. The optional [isolated launcher](ISOLATION.md) runs a JavaScript decision script inside QuickJS/Wasm. The trusted host checks its selected grant and submits tool calls through MCP. Other Windows applications are outside this boundary.
+The administrator can [compare and restore firewall revisions](assets/rule-history.png). Each rollback adds a revision. The [isolated launcher](ISOLATION.md) requires a verified Windows low-privilege AppContainer for each decision. Node hosts the JavaScript decision script in QuickJS/Wasm. The trusted Python host verifies the selection and submits tool calls through MCP. Failed isolation checks stop the request. Other applications, the model and the host remain outside this boundary.
 
-Run `.\AgentGate-Kontrol.bat` for the automated test suite (`148` tests with the optional runtime installed) or `.\Pilot-Kontrol.bat` for the 120-request CSV pilot and backup/restore drill.
+On 64-bit Windows with Node.js and npm installed, run `.\Yalitilmis-Ajan.bat --check` after setup. This checks file access, loopback denial, the child process policy and a QuickJS decision without agent credentials or a running model.
+
+Run `.\AgentGate-Kontrol.bat` for the automated test suite (`159` tests on Windows with the optional runtime installed) or `.\Pilot-Kontrol.bat` for the 120-request CSV pilot and backup/restore drill.
 
 For PostgreSQL or Docker deployments, set `AGENTGATE_WORKSPACE_DIR` to enable workspace file tools and `AGENTGATE_TZ` to configure reporting timezone (defaults to `UTC+03:00`).
 
