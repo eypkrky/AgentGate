@@ -43,6 +43,7 @@ function firewallPanel(){
    (fwResult.rule.rule_name?' · Eşleşen kural: <strong>'+esc(fwResult.rule.rule_name)+'</strong>':"")+'</p>'+
    (Object.keys(fwResult.dlp_findings||{}).length?'<p>DLP bulguları: '+Object.entries(fwResult.dlp_findings).map(([k,v])=>'<code>'+esc(k)+' ('+v+')</code>').join(" ")+'</p>':"")+
    (fwResult.injection_signals?.length?'<p>Yönlendirme sinyalleri: '+fwResult.injection_signals.map(s=>'<span class="pill BLOCK">'+esc(s)+'</span>').join(" ")+'</p>':"")+
+   (fwResult.semantic_injection?.enabled?'<p>Anlamsal yönlendirme skoru: '+pill(fwResult.semantic_injection.flagged?"BLOCK":"ALLOW",fwResult.semantic_injection.score.toFixed(2))+(fwResult.semantic_injection.concepts?.length?' '+fwResult.semantic_injection.concepts.map(c=>'<code>'+esc(c)+'</code>').join(" "):"")+'</p>':"")+
    (fwResult.url_violations?.length?'<p>URL/SSRF ihlalleri: '+fwResult.url_violations.map(s=>'<span class="pill BLOCK">'+esc(s)+'</span>').join(" ")+'</p>':"")+
   '</div>':""
 

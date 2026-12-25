@@ -22,6 +22,7 @@ from .inspector import (
     taint_summary,
 )
 from .rule_history import ordered_rules, save_revision
+from .semantic_guard import evaluate_semantic
 from .store import FirewallRule, SessionTaint, audit, lock, now, uid
 from .tools import Action
 
@@ -518,6 +519,9 @@ def dry_run(
         "injection_signals": scan_payload_injection(data.sample_text)
         if data.sample_text
         else [],
+        "semantic_injection": evaluate_semantic(data.sample_text)
+        if data.sample_text
+        else None,
         "url_violations": report.urls,
     }
 

@@ -12,6 +12,7 @@ from collections import Counter
 from urllib.parse import urlsplit
 
 from .decisions import Control
+from .semantic_guard import evaluate_semantic
 from .store import SessionTaint, audit, now
 
 DLP_MODES = ("OFF", "MONITOR", "REDACT", "BLOCK")
@@ -246,6 +247,8 @@ def scan_injection(text: str) -> list[str]:
     for label, pattern in _INJECTION_PATTERNS:
         if pattern.search(folded):
             signals.append(label)
+    if evaluate_semantic(text)["flagged"]:
+        signals.append("SEMANTIC_INJECTION")
     return signals
 
 
