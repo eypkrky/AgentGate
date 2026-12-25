@@ -108,3 +108,11 @@ JSON paketinde `schema` değeri `agentgate.firewall.v1` olmalı, `rules` dizisin
 Simülatör gerçek istekle aynı araç tabanını, desen eşleşmesini, oturum riskini, DLP ve geçerli dış bağlantı kontrollerini kullanır. Denemede ajan, oturum türü ve özel onay seçeneği belirlenebilir. Örnek metin sınırı 65.536 karakterdir. Yönlendirme bulguları bilgilendirme amaçlıdır. Gerçek oturum işaretlerini değiştirmez. Simülasyon kimlik, kaynak durumu, parametre şeması, anlık kota ve davranış geçmişi denetimlerinin sonucunu garanti etmez.
 
 Gerçek bir araç seçimini geçici dosya üzerinde denemek için [yalıtılmış ajan rehberini](ISOLATION.md) kullanın.
+
+## 6. Anlamsal Prompt Injection, ML Paneli, Webhook ve SIEM
+
+- **Anlamsal yönlendirme koruması ([semantic_guard.py](../app/product/semantic_guard.py)):** Dış ağırlık veya ağ bağlantısı gerektirmeyen, saf Python tabanlı iki dilli (TR/EN) Naive Bayes + kavram kümesi doğrulayıcısıdır. Klasik regex kalıplarına takılmayan dolaylı yönlendirmelerde `SEMANTIC_INJECTION` sinyali üretir (`AGENTGATE_SEMANTIC_INJECTION=0` ile kapatılabilir, eşik `AGENTGATE_SEMANTIC_THRESHOLD`, varsayılan `0.78`).
+- **ML & Anomali paneli ([ml_ops.py](../app/product/ml_ops.py)):** Yönetim konsolundaki **ML & Anomali** sekmesinden sentetik kıyaslama veya gerçek etiketli eğitim/gölge skorlama çalıştırılır. Canlı yükseltme açıkken bile yalnızca eşik üzerindeki `ALLOW` kararlarını `MONITOR` düzeyine yükseltir; otomatik `BLOCK` yapmaz.
+- **Webhook bildirimleri ([webhooks.py](../app/product/webhooks.py)):** `FIREWALL_BLOCK`, `REVIEW_REQUESTED`, `DLP_ALERT`, `INJECTION_ALERT`, `FIREWALL_REVISION`, `FAILED` ve `PAUSED` olayları işlem onaylandıktan (`after_commit`) sonra SSRF korumalı HTTPS uçlarına HMAC-SHA256 (`X-AgentGate-Signature`) imzasıyla ve yalnızca üstveri olarak gönderilir. Yerel geliştirme testleri için `AGENTGATE_ALLOW_LOCAL_WEBHOOKS=1` kullanılabilir.
+- **SIEM denetim dışa aktarımı ([operations.py](../app/product/operations.py)):** Yönetici ve denetçi rolleri **Denetim** sekmesinden veya `GET /v1/audit/export?format=jsonl|cef` ucundan kayıtları NDJSON veya CEF biçiminde indirebilir.
+- **Veritabanı tabanlı giriş hız sınırı ([auth.py](../app/product/auth.py)):** `login_attempts` tablosu çoklu süreç/worker kurulumlarında aynı kullanıcı ve IP penceresini paylaşır; eski kayıtlar `maintain` komutuyla temizlenir.
