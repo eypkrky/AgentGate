@@ -14,6 +14,7 @@ from .recovery import expire
 from .source import Orders
 from .store import (
     Assignment,
+    BudgetUsage,
     Event,
     Grant,
     Installation,
@@ -50,6 +51,7 @@ def maintain(db):
     db.query(Grant).filter(Grant.expiry < t - 86400).delete()
     db.query(Assignment).filter(Assignment.expiry < t - 86400).delete()
     db.query(Job).filter(Job.created < t - 90 * 86400).delete()
+    db.query(BudgetUsage).filter(BudgetUsage.created < t - 90 * 86400).delete()
     db.query(Event).filter(Event.created < t - 90 * 86400).delete()
     db.commit()
 
@@ -68,9 +70,43 @@ def port_occupied():
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
-        "operation", choices=["local", "init", "migrate", "maintain", "link-oidc"]
+        "operation",
+        choices=[
+            "local",
+            "init",
+            "migrate",
+            "maintain",
+            "link-oidc",
+            "tenant-create",
+            "tenant-list",
+        ],
     )
+    parser.add_argument("--tenant", default="")
+    parser.add_argument("--store", default="local")
+    parser.add_argument("--admin", dest="admin_name", default="")
     args = parser.parse_args()
+    if args.operation in ("tenant-create", "tenant-list"):
+        from .tenants import list_tenants, provision_tenant
+
+        if args.operation == "tenant-list":
+            items = list_tenants()
+            if not items:
+                print("Henüz izole kiracı yok.")
+                return
+            for item in items:
+                print(f"{item['slug']} -> {item['db_url']}")
+            return
+        slug = args.tenant or input("Kiracı kimliği (ör. acme) > ").strip()
+        admin_name = args.admin_name or input("Yönetici kullanıcı adı > ").strip()
+        password = getpass("Yönetici parolası (en az 12 karakter) > ")
+        confirm = getpass("Parolayı tekrar girin > ")
+        if password != confirm:
+            raise SystemExit("Parolalar eşleşmiyor.")
+        info = provision_tenant(
+            slug, store=args.store, admin_name=admin_name, password=password
+        )
+        print("Kiracı hazır.", info["slug"], "->", info["db_url"])
+        return
     if args.operation == "local" and port_occupied():
         import httpx
 
