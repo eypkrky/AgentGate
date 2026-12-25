@@ -31,10 +31,10 @@ def provision(connection, password):
     connection.execute("GRANT USAGE ON SCHEMA public TO ag_web")
     connection.execute("GRANT SELECT ON ALL TABLES IN SCHEMA public TO ag_web")
     connection.execute(
-        "GRANT INSERT, UPDATE ON users,workers,assignments,tool_grants,jobs,file_versions,quarantine_items,alert_reads TO ag_web"
+        "GRANT INSERT, UPDATE ON users,workers,assignments,tool_grants,jobs,file_versions,quarantine_items,alert_reads,ml_settings TO ag_web"
     )
     connection.execute(
-        "GRANT INSERT, UPDATE, DELETE ON logins,firewall_rules,session_taints TO ag_web"
+        "GRANT INSERT, UPDATE, DELETE ON logins,firewall_rules,session_taints,webhooks,login_attempts TO ag_web"
     )
     connection.execute(
         "GRANT INSERT ON audit_events,policies,daily_reports,firewall_revisions TO ag_web"

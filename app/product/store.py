@@ -226,6 +226,50 @@ class SessionTaint(Base):
     updated = Column(Integer, nullable=False, default=now)
 
 
+class MlSetting(Base):
+    __tablename__ = "ml_settings"
+    id = Column(Integer, primary_key=True)
+    monitor_enabled = Column(Boolean, nullable=False, default=False)
+    threshold = Column(Float, nullable=False, default=0.65)
+    updated = Column(Integer, nullable=False, default=now)
+    last_report = Column(JSON)
+
+
+class Webhook(Base):
+    __tablename__ = "webhooks"
+    id = Column(String(32), primary_key=True, default=uid)
+    name = Column(String(80), nullable=False, unique=True)
+    url = Column(String(500), nullable=False)
+    secret = Column(String(128))
+    events = Column(JSON, nullable=False)
+    enabled = Column(Boolean, nullable=False, default=True)
+    created = Column(Integer, nullable=False, default=now)
+    last_status = Column(Integer)
+    last_error = Column(String(200))
+    last_sent = Column(Integer)
+
+
+class LoginAttempt(Base):
+    __tablename__ = "login_attempts"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    created = Column(Integer, nullable=False, default=now, index=True)
+    user_key = Column(String(64), nullable=False, index=True)
+    ip_key = Column(String(64), nullable=False, index=True)
+
+
+WEBHOOK_KINDS = frozenset(
+    {
+        "FIREWALL_BLOCK",
+        "REVIEW_REQUESTED",
+        "DLP_ALERT",
+        "INJECTION_ALERT",
+        "FIREWALL_REVISION",
+        "FAILED",
+        "PAUSED",
+    }
+)
+
+
 class Event(Base):
     __tablename__ = "audit_events"
     id = Column(Integer, primary_key=True)
@@ -237,7 +281,18 @@ class Event(Base):
 
 
 def audit(db, actor, kind, ref, **detail):
-    db.add(Event(actor=actor, kind=kind, ref=ref, detail=detail))
+    timestamp = now()
+    db.add(Event(actor=actor, kind=kind, ref=ref, created=timestamp, detail=detail))
+    if kind in WEBHOOK_KINDS:
+        db.info.setdefault("webhook_queue", []).append(
+            {
+                "actor": actor,
+                "kind": kind,
+                "ref": ref,
+                "detail": detail,
+                "created": timestamp,
+            }
+        )
 
 
 def connect(url=None):

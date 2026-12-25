@@ -19,6 +19,7 @@ from .store import (
     Installation,
     Job,
     Login,
+    LoginAttempt,
     SessionTaint,
     User,
     audit,
@@ -37,6 +38,7 @@ def maintain(db):
     db.query(DailyReport).filter(DailyReport.created < t - 90 * 86400).delete()
     expire(db, t)
     db.query(Login).filter(Login.expiry <= t).delete()
+    db.query(LoginAttempt).filter(LoginAttempt.created < t - 3600).delete()
     active_sessions = db.query(Login.session).filter(Login.expiry > t)
     db.query(SessionTaint).filter(
         ~SessionTaint.session.in_(active_sessions)

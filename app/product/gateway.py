@@ -9,8 +9,9 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from pydantic import Field
 
 from .auth import Body, human, identify, session
-from .behavior import baseline, control, measure
+from .behavior import control, measure
 from .firewall import inspect_request
+from .ml_ops import live_scorer
 from .inspector import (
     get_taint,
     inspect_payload,
@@ -486,7 +487,7 @@ def submit(
         arguments=data.arguments,
         task=data.task,
         volume=control(features, policy),
-        scorer=lambda: baseline(features),
+        scorer=lambda: live_scorer(request.app, db, features),
     )
     fw, risk = report.rule, report.risk
     ingress_findings, dlp_blocked, url_violations = (
