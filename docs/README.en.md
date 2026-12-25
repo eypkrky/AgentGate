@@ -29,6 +29,12 @@
     <td width="50%"><a href="assets/file-review.png"><img width="100%" alt="Review dialog comparing current and proposed text" src="assets/file-review.png"></a></td>
     <td width="50%"><a href="assets/versions.png"><img width="100%" alt="File version comparison and rollback screen" src="assets/versions.png"></a></td>
   </tr>
+  <tr>
+    <th width="100%" colspan="2"><a href="FIREWALL.md">ML & Anomaly console & threshold calibration</a></th>
+  </tr>
+  <tr>
+    <td width="100%" colspan="2"><a href="assets/ml.png"><img width="100%" alt="ML & Anomaly evaluation and calibration screen" src="assets/ml.png"></a></td>
+  </tr>
 </table>
 
 ## Firewall layers
@@ -38,6 +44,11 @@
 - **Prompt Injection & Session Taint** (`app/product/inspector.py`): marks sessions reading untrusted data as `UNTRUSTED` (escalating writes/exec/egress to `APPROVAL`) and injection-flagged reads as `INJECTION_SUSPECT` (blocking risky actions until cleared by an administrator).
 - **SSRF & Outbound URL Guard** (`app/product/inspector.py`): blocks non-HTTPS schemes, URL credentials, loopback/private/cloud-metadata IPs (`127.0.0.1`, `10.0.0.0/8`, `169.254.169.254`, etc.), and enforces optional `AGENTGATE_ALLOWED_DOMAINS` allowlists.
 - **MCP Proxy & Credential Broker** (`app/product/mcp_proxy.py`): exposes operator-configured HTTP and real `stdio` upstream MCP tools under `mcp_<server>.<tool>` while keeping API tokens strictly server-side.
+- **Semantic Prompt Injection Guard** (`app/product/semantic_guard.py`): pure-Python bilingual (EN/TR) Naive Bayes + concept-cluster detector catching paraphrased indirect injections.
+- **ML & Anomaly Panel + Threshold Calibration** (`app/product/ml_ops.py`): `IsolationForest` / `ExtraTreesClassifier` shadow evaluation, `POST /v1/ml/calibrate` grid sweep, and optional live `ALLOW → MONITOR` escalation.
+- **Per-Agent Token/USD Budgets** (`app/product/budgets.py`): rolling 24h limits with `BUDGET_WARNING` (`MONITOR`) and `BUDGET_LIMIT` (`BLOCK`).
+- **Webhooks, SIEM Export & DB-Backed Login Limiter** (`app/product/webhooks.py`, `app/product/operations.py`, `app/product/auth.py`): SSRF-safe HMAC-SHA256 webhooks, `GET /v1/audit/export?format=jsonl|cef`, and shared DB-backed rate limiting.
+- **Isolated Multi-Tenant Provisioning & Python SDK** (`app/product/tenants.py`, `agentgate_sdk/`, `pyproject.toml`): DB/schema-per-tenant isolation and OpenAI / LangChain / CrewAI tool adapters.
 - **Desktop & Dynamic Multi-Grant MCP**: single-grant (`examples/desktop_mcp.py`) and dynamic multi-grant (`examples/firewall_mcp.py`) stdio adapters.
 
 ## Sample decision distribution · 120-request drill
@@ -66,7 +77,7 @@ On 64-bit Windows with Node.js and npm installed, run `.\Yalitilmis-Ajan.bat --c
 
 The [external launcher](EXTERNAL_AGENTS.md) starts compatible single-file `.exe` and `.cjs` programs in verified Windows profiles. Run `.\Harici-Ajan.bat --check` for the Node example. For the C# example run `.\.venv\Scripts\python.exe -B -m checks.build_agent` once and then `.\Harici-Ajan.bat --check-exe`. Both examples completed a local Gemma and MCP exercise. Codex and Claude support is limited to isolated version checks.
 
-Run `.\AgentGate-Kontrol.bat` for the automated test suite (`196` tests on Windows with the optional runtime installed) or `.\Pilot-Kontrol.bat` for the 120-request CSV pilot and backup/restore drill.
+Run `.\AgentGate-Kontrol.bat` for the automated test suite (`228` tests on Windows with the optional runtime installed) or `.\Pilot-Kontrol.bat` for the 120-request CSV pilot and backup/restore drill.
 
 For PostgreSQL or Docker deployments, set `AGENTGATE_WORKSPACE_DIR` to enable workspace file tools and `AGENTGATE_TZ` to configure reporting timezone (defaults to `UTC+03:00`).
 

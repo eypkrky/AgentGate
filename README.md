@@ -32,6 +32,12 @@
     <td width="50%"><a href="docs/assets/file-review.png"><img width="100%" alt="İnceleme ekranında mevcut metin ve önerilen yeni metin" src="docs/assets/file-review.png"></a></td>
     <td width="50%"><a href="docs/assets/versions.png"><img width="100%" alt="Dosya sürüm karşılaştırması ve geri alma ekranı" src="docs/assets/versions.png"></a></td>
   </tr>
+  <tr>
+    <th width="100%" colspan="2"><a href="docs/FIREWALL.md#6-anlamsal-prompt-injection-ml-paneli-webhook-ve-siem">ML & Anomali paneli, eşik kalibrasyonu ve gölge skorlama</a></th>
+  </tr>
+  <tr>
+    <td width="100%" colspan="2"><a href="docs/assets/ml.png"><img width="100%" alt="ML & Anomali değerlendirme ve eşik kalibrasyon ekranı" src="docs/assets/ml.png"></a></td>
+  </tr>
 </table>
 
 [Kural geçmişi ve geri alma](docs/FIREWALL.md#kural-geçmişi) · [Yalıtılmış ajan kurulumu](docs/ISOLATION.md) · [Gerçek modelle doğrulama](docs/VERIFICATION.md)
@@ -43,7 +49,9 @@
 | **Deklaratif kurallar & JSON paketleri** | Glob desenleriyle `ALLOW` / `MONITOR` / `APPROVAL` / `BLOCK` (yalnızca yükseltir, asla gevşetmez). `.env`, `*.pem`, `*.key`, `*id_rsa*`, `*secret*`, `.git/*`, `*.db` yolları varsayılan olarak engellenir. Kurallar `GET /v1/firewall/export` ve atomik `POST /v1/firewall/import` ile taşınır. |
 | **DLP (Sır & PII tarama)** | Giriş ve çıkışta AWS, OpenAI, Anthropic, GitHub, Slack, Google, Stripe, JWT, PEM özel anahtar, Luhn kredi kartı, TCKN ve TR IBAN taraması; maskeleme veya engelleme. Ham sırlar günlüğe yazılmaz. |
 | **Prompt injection & Taint** | Regex + saf Python iki dilli (TR/EN) anlamsal sınıflandırıcı (`semantic_guard.py`). Güvenilmeyen içerik okuyan oturumlar `UNTRUSTED` işaretlenir (yazma/komut/egress → onay); yönlendirme tespitinde (`INJECTION_SUSPECT`) riskli işlemler yönetici temizleyene kadar otomatik engellenir. |
-| **ML & Anomali paneli** | `IsolationForest` / `ExtraTreesClassifier` gölge değerlendirmesi ve isteğe bağlı canlı `MONITOR` yükseltmesi (`ml_ops.py`). Otomatik `BLOCK` yapmaz. |
+| **ML & Anomali paneli & Kalibrasyon** | `IsolationForest` / `ExtraTreesClassifier` gölge değerlendirmesi, `POST /v1/ml/calibrate` eşik kalibrasyonu ve isteğe bağlı canlı `MONITOR` yükseltmesi (`ml_ops.py`). Otomatik `BLOCK` yapmaz. |
+| **Ajan bütçe kotaları** | Ajan başına 24 saatlik kayan token ve USD harcama sınırları (`budgets.py`, `BUDGET_WARNING` → `MONITOR`, `BUDGET_LIMIT` → `BLOCK`). |
+| **İzole çoklu kiracı & Python SDK** | Kiracı başına ayrı DB/şema (`tenants.py`), `pyproject.toml` paketi ve OpenAI / LangChain / CrewAI uyumlu `agentgate_sdk`. |
 | **Webhook & SIEM dışa aktarım** | SSRF korumalı, HMAC-SHA256 imzalı üstveri webhook bildirimleri (`webhooks.py`), `GET /v1/audit/export?format=jsonl|cef` SIEM çıktısı ve veritabanı destekli giriş hız sınırı. |
 | **SSRF & Giden URL koruması** | `egress` ve `mcp_*` parametrelerinde `https://` zorunluluğu, URL içi kimlik bilgisi reddi, iç ağ / loopback / `169.254.169.254` metadata engeli ve opsiyonel `AGENTGATE_ALLOWED_DOMAINS` beyaz listesi. |
 | **MCP Proxy & Credential Broker** | Harici HTTP ve gerçek `stdio` MCP sunucularını (`AGENTGATE_UPSTREAMS`) araya girerek korur. API anahtarları yalnızca sunucuda tutulur; ajan asla görmez. Çoklu yetkili [firewall_mcp.py](examples/firewall_mcp.py) ile dinamik araç listesi sunulur. |
@@ -97,7 +105,7 @@ PostgreSQL veya Docker kurulumlarında yerel dosya araçlarını açmak için `A
 
 | Komut | Ne yapar? |
 |---|---|
-| `.\AgentGate-Kontrol.bat` | Otomatik test paketini çalıştırır. Yalıtım bağımlılıkları kurulu Windows ortamında 222 test geçti. |
+| `.\AgentGate-Kontrol.bat` | Otomatik test paketini çalıştırır. Yalıtım bağımlılıkları kurulu Windows ortamında 228 test geçti. |
 | `.\Harici-Ajan.bat --check` | Bağımsız Node.js programının okuma ve vazgeçme kararlarını doğrular. Derlenmiş C# örneği için `--check-exe` kullanın. |
 | `.\Yalitilmis-Ajan.bat --check` | Anahtar ve model gerekmeden Windows yalıtımını ve QuickJS kararını sınar. |
 | `.\.venv\Scripts\python.exe -B -m checks.agent_live --isolated` | Geçici dosyaya doğrudan erişimin engellendiğini, ardından Gemma ve MCP üzerinden okuma ve ayrı hesap onayıyla güncelleme yapılabildiğini sınar. |
