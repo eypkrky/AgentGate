@@ -49,7 +49,7 @@ function alertsPage(){
   '<strong>'+esc(h.name)+'</strong>'+(h.has_secret?' <small class="pill ALLOW">HMAC</small>':""),
   '<code>'+esc(h.url)+'</code>',
   (h.events||[]).map(ev=>'<code>'+esc(ev)+'</code>').join(" "),
-  h.last_status?pill(h.last_status<400?"SUCCESS":"BLOCKED","HTTP "+h.last_status):h.last_error?pill("BLOCKED",h.last_error):"—",
+  h.last_status?pill(h.last_status>=200&&h.last_status<300?"SUCCESS":"BLOCKED","HTTP "+h.last_status):h.last_error?pill("BLOCKED",h.last_error):"—",
   h.enabled?pill("SUCCESS","Etkin"):pill("BLOCKED","Kapalı"),
   button("whTest","Sına",h.id)+button("whToggle",h.enabled?"Kapat":"Aç",h.id+"/"+(!h.enabled))+button("whDelete","Sil",h.id,"danger")
  ])
@@ -116,6 +116,7 @@ function mlPanel(){
   fmt(s.created),'<code>'+esc(s.tool)+'</code>',person(s.user),pill(s.decision),'<code>'+Number(s.score).toFixed(4)+'</code>',button("detail","İncele",s.id)
  ])
  return summaryCards(cards)+
+  (m.startup_warning?'<p class="alert">'+esc(m.startup_warning)+'</p>':"")+
   block("Model eğitimi ve canlı izleme",
    (!m.ml_available?'<p class="alert">scikit-learn kurulu değil. requirements-ml.txt ile kurun.</p>':"")+controls,
    "Canlı ML katmanı hiçbir zaman otomatik engelleme yapmaz; yalnızca eşik üzerindeki ALLOW kararlarını MONITOR düzeyine yükseltir.")+

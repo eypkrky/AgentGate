@@ -167,12 +167,13 @@ function team(){
 function owners(name){
   return select(name,state.users.filter(u=>u.role==="support"&&u.active).map(u=>option(u.id,u.name)).join(""))
 }
+const fmtUsd = v => { const n = Number(v); return n > 0 && n < 0.01 ? "$" + n.toFixed(6).replace(/0+$/, "") : "$" + n.toFixed(2) }
 function formatBudget(b){
   if(state.user.role==="support"||!state.budgets)return '<small>—</small>'
   if(!b||(b.max_tokens_day==null&&b.max_usd_day==null))return '<small>Sınırsız</small>'
   const parts=[]
   if(b.max_tokens_day!=null)parts.push(b.used_tokens_24h+" / "+b.max_tokens_day+" tok")
-  if(b.max_usd_day!=null)parts.push("$"+Number(b.used_usd_24h).toFixed(2)+" / $"+Number(b.max_usd_day).toFixed(2))
+  if(b.max_usd_day!=null)parts.push(fmtUsd(b.used_usd_24h)+" / "+fmtUsd(b.max_usd_day))
   if(b.unknown_cost_calls_24h>0)parts.push(b.unknown_cost_calls_24h+" bilinmeyen")
   return '<code>'+esc(parts.join(" · "))+'</code>'
 }
@@ -212,9 +213,9 @@ function history(){
     '<small>Sayfa '+(offset/30+1)+'</small>'+(state.jobs.length===30?button("more","Sonraki →"):"")+'</div>')
 }
 function audit(){
-  const exportLinks=["admin","auditor"].includes(state.user.role)?'<a href="'+apiBase+'/v1/audit/export?format=jsonl" download class="btnLink">SIEM JSONL</a><a href="'+apiBase+'/v1/audit/export?format=cef" download class="btnLink">SIEM CEF</a>':""
+  const exportLinks=["admin","auditor"].includes(state.user.role)?'<a href="'+apiBase+'/v1/audit/export?format=jsonl&limit=5000" download class="btnLink">SIEM JSONL · ilk 5.000</a><a href="'+apiBase+'/v1/audit/export?format=cef&limit=5000" download class="btnLink">SIEM CEF · ilk 5.000</a>':""
   return block("Denetim kaydı",table(["Zaman","Olay","Kişi","Referans"],state.audit.map(e=>[
-    fmt(e.created),esc(status[e.kind]||e.kind),person(e.actor),'<code>'+esc(e.ref.slice(0,10))+'</code>'])),"En yeni 40 olay",exportLinks)
+    fmt(e.created),esc(status[e.kind]||e.kind),person(e.actor),'<code>'+esc(e.ref.slice(0,10))+'</code>'])),"En yeni 40 olay · SIEM indirmesi en fazla 5.000 kayıt alır; tüm geçmiş için before_id / X-Next-Cursor sayfalama kullanılır.",exportLinks)
 }
 function source(){
   return block("Veri kaynağı",'<p>Kurulum · '+esc(state.store)+'</p><p>Seçili bağlantı · '+esc(state.source)+'</p>'+
@@ -376,7 +377,7 @@ async function act(action,id){
     return dialog("Ajan bütçesi · "+agentName,form("budgetForm",
       '<input type="hidden" name="agent" value="'+esc(id)+'">'+
       field("Günlük token sınırı (boş = sınırsız)",'<input name="max_tokens_day" type="number" min="1" max="1000000000" value="'+(b.max_tokens_day??"")+'">')+
-      field("Günlük USD sınırı (boş = sınırsız)",'<input name="max_usd_day" type="number" step="0.001" min="0.001" max="1000000" value="'+(b.max_usd_day??"")+'">')+
+      field("Günlük USD sınırı (boş = sınırsız)",'<input name="max_usd_day" type="number" step="0.000001" min="0.000001" max="1000000" value="'+(b.max_usd_day??"")+'">')+
       field("Uyarı eşiği (%)",'<input name="warn_pct" type="number" min="50" max="99" value="'+(b.warn_pct??80)+'" required>'),
       "Bütçeyi kaydet"))
   }
