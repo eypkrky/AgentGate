@@ -91,15 +91,17 @@ def configure(app, origin):
 
     @app.get("/v1/oidc/start")
     async def start(request: Request):
+        prefix = (request.scope.get("root_path") or "").rstrip("/")
         try:
             return await provider.authorize_redirect(
-                request, origin + "/v1/oidc/callback"
+                request, origin + prefix + "/v1/oidc/callback"
             )
         except Exception:
             raise HTTPException(503, "Kimlik sağlayıcısına ulaşılamadı.") from None
 
     @app.get("/v1/oidc/callback")
     async def callback(request: Request, db=Depends(session)):
+        prefix = (request.scope.get("root_path") or "").rstrip("/")
         try:
             token = await provider.authorize_access_token(request)
             claims = token["userinfo"]
@@ -107,6 +109,6 @@ def configure(app, origin):
             raise HTTPException(401, "Kurumsal oturum doğrulanamadı.") from None
         lock(db)
         user = linked_user(db, claims, issuer)
-        response = RedirectResponse("/", status_code=303)
+        response = RedirectResponse((prefix or "") + "/", status_code=303)
         issue_session(db, user, request, response, method="oidc")
         return response

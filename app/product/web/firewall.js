@@ -78,7 +78,7 @@ function firewallPanel(){
   block("Özel güvenlik duvarı kuralları · "+rules.length,
    (rules.length?table(["Öncelik","Kural","Desen","Karar","DLP","Durum","İşlem"],ruleRows):empty("Henüz özel güvenlik duvarı kuralı eklenmedi.")),
    "Kurallar öncelik sırasına göre değerlendirilir.",
-   '<a href="/v1/firewall/export" download class="btnLink">JSON indir</a>'+(isAdmin?button("fwHistory","Kural geçmişi")+button("fwImportOpen","İçe aktar","","ghost"):""))+
+   '<a href="'+apiBase+'/v1/firewall/export" download class="btnLink">JSON indir</a>'+(isAdmin?button("fwHistory","Kural geçmişi")+button("fwImportOpen","İçe aktar","","ghost"):""))+
   simulator+
   block("Kirli oturumlar (Session Taint) · "+taints.length,
    taints.length?table(["Oturum","Kullanıcı","Seviye","Son kaynak","Sinyaller","Okuma","İşlem"],taintRows):empty("Şu an güvenilmeyen veriyle işaretlenmiş oturum yok."),

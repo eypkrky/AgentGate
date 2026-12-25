@@ -38,3 +38,6 @@ dev = [
 
 [tool.setuptools.packages.find]
 include = ["agentgate_sdk*", "app*"]
+
+[tool.setuptools.package-data]
+"app.product" = ["web/*", "migrations/*", "migrations/versions/*"]

@@ -100,11 +100,15 @@ def create_app(sessions=None, source=None, plan=None, *, tools=()):
                     {"detail": "İstemci doğrulaması gerekli."}, status_code=403
                 )
             size = request.headers.get("content-length", "")
+            root_path = (request.scope.get("root_path") or "").rstrip("/")
+            route_path = request.scope.get("path", request.url.path)
+            if root_path and route_path.startswith(root_path + "/"):
+                route_path = route_path[len(root_path) :]
             max_size = {
                 "/v1/requests": 400000,
                 "/v1/firewall/import": firewall.IMPORT_BYTES,
                 "/v1/firewall/evaluate": firewall.EVALUATE_BYTES,
-            }.get(request.url.path, 8192)
+            }.get(route_path, 8192)
             if (
                 not size.isdecimal()
                 or len(size) > 7

@@ -300,6 +300,11 @@ def login(data: Credentials, request: Request, response: Response, db=Depends(se
     return {"role": user.role}
 
 
+def cookie_path(request: Request) -> str:
+    root = (request.scope.get("root_path") or "").rstrip("/")
+    return root or "/"
+
+
 def issue_session(db, user, request, response, method="local"):
     token = secrets.token_urlsafe(32)
     db.add(
@@ -315,6 +320,7 @@ def issue_session(db, user, request, response, method="local"):
     response.set_cookie(
         COOKIE,
         token,
+        path=cookie_path(request),
         httponly=True,
         samesite="strict",
         secure=request.app.state.secure,
@@ -323,14 +329,16 @@ def issue_session(db, user, request, response, method="local"):
 
 
 @router.post("/logout")
-def logout(response: Response, actor=Depends(human), db=Depends(session)):
+def logout(
+    request: Request, response: Response, actor=Depends(human), db=Depends(session)
+):
     db.query(Login).filter(
         (Login.digest == actor.digest) | (Login.parent == actor.digest)
     ).delete()
     db.query(SessionTaint).filter_by(session=actor.session).delete()
     audit(db, actor.user, "LOGOUT", actor.user)
     db.commit()
-    response.delete_cookie(COOKIE)
+    response.delete_cookie(COOKIE, path=cookie_path(request))
     return {"logged_out": True}
 
 

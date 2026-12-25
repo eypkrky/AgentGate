@@ -74,12 +74,17 @@ function mlPanel(){
  const cards=[
   ["Etiketli kayıt (30g)",m.labeled_total+" / "+m.min_required],
   ["Gölge skorlu iş",m.shadow_count],
-  ["Canlı izleme",m.monitor_enabled?"Açık":"Kapalı"],
+  ["Canlı izleme",m.live_scoring_active?"Aktif":m.monitor_enabled?"Açık (model yüklü değil)":"Kapalı"],
   ["Model durumu",m.model_loaded?"Bellekte":"Yüklü değil"]
  ]
+ const calSourceDefault=m.labeled_total>=m.min_required?"reviewed":"synthetic"
  const controls=isAdmin?
   '<div class="row">'+
    button("mlEvalSynthetic","Sentetik kıyaslama çalıştır")+
+   '<select id="mlCalSource" aria-label="Kalibrasyon veri kaynağı">'+
+    '<option value="synthetic"'+(calSourceDefault==="synthetic"?" selected":"")+'>Sentetik veri</option>'+
+    '<option value="reviewed"'+(calSourceDefault==="reviewed"?" selected":"")+'>Gerçek etiketli veri</option>'+
+   '</select>'+
    button("mlCalibrate","Eşik kalibrasyonu")+
    button("mlEvalReviewed","Gerçek veriyle eğit ve skorla","","")+
   '</div>'+
@@ -90,14 +95,15 @@ function mlPanel(){
    '</div>',
    "ML ayarını kaydet"):""
  const cal=mlCalibration
- const calHtml=cal?block("Eşik kalibrasyonu · Önerilen "+Number(cal.recommended).toFixed(2),
+ const calTitle=cal?(cal.recommended!=null?"Eşik kalibrasyonu · Önerilen "+Number(cal.recommended).toFixed(2):"Eşik kalibrasyonu · Öneri yok (riskli örnek yok)"):""
+ const calHtml=cal?block(calTitle,
   table(["Eşik","İşaretlenen","Eşleşme","Yanlış pozitif","Precision","Recall","F1",""],
    (cal.points||[]).map(p=>[
-    '<code>'+Number(p.threshold).toFixed(2)+'</code>'+(p.threshold===cal.recommended?' <span class="pill ALLOW">Önerilen</span>':""),
+    '<code>'+Number(p.threshold).toFixed(2)+'</code>'+(cal.recommended!=null&&p.threshold===cal.recommended?' <span class="pill ALLOW">Önerilen</span>':""),
     p.flagged,p.matches,p.false_positives,pct(p.precision),pct(p.recall),pct(p.f1),
     isAdmin?button("mlApplyThreshold","Uygula",p.threshold):"—"
    ])),
-  "Test seti: "+cal.test+" kayıt · "+cal.positives+" riskli örnek ("+esc(cal.source)+")."):""
+  "Kaynak: "+esc(cal.source)+" · Eğitim: "+esc(cal.train??"—")+" · Test: "+cal.test+" kayıt · "+cal.positives+" riskli örnek."):""
  const rep=m.last_report
  const reportHtml=rep?
   table(["Model","Eşleşme","Gereksiz","Kaçan","Precision","Recall"],
@@ -124,9 +130,10 @@ async function opsAction(action,id){
   return toast("Sentetik kıyaslama tamamlandı.")
  }
  if(action==="mlCalibrate"){
-  mlCalibration=await api("ml/calibrate",{source:"synthetic"})
+  const source=$("mlCalSource")?.value||"synthetic"
+  mlCalibration=await api("ml/calibrate",{source})
   render()
-  return toast("Eşik kalibrasyonu hazır · Önerilen: "+Number(mlCalibration.recommended).toFixed(2))
+  return toast(mlCalibration.recommended!=null?"Eşik kalibrasyonu hazır · Önerilen: "+Number(mlCalibration.recommended).toFixed(2):"Eşik kalibrasyonu tamamlandı · Pozitif örnek olmadığı için öneri üretilmedi.")
  }
  if(action==="mlApplyThreshold"){
   await api("ml/settings",{monitor_enabled:Boolean(state.ml?.monitor_enabled),threshold:Number(id)})
@@ -171,7 +178,7 @@ async function opsSubmit(formEl,data){
 }
 function reportsPage(){
  const data=state.reports
- return block("Bugün · "+data.today.day,'<p>'+data.today.requests+' çağrı · '+data.today.agents+' ajan · '+data.today.users+' çalışan</p><a href="/v1/insights/download" download class="shopLink">Raporları JSON olarak indir ↓</a>'+
+ return block("Bugün · "+data.today.day,'<p>'+data.today.requests+' çağrı · '+data.today.agents+' ajan · '+data.today.users+' çalışan</p><a href="'+apiBase+'/v1/insights/download" download class="shopLink">Raporları JSON olarak indir ↓</a>'+
  table(["Karar","Çağrı"],decisionKeys.map(k=>[pill(k),data.today.decisions[k]||0])))+
  block("Günlük raporlar",table(["Gün","Toplam","Engel","Onay","Hata",""],data.archive.map(d=>[d.day,d.requests,d.decisions.BLOCK||0,d.decisions.APPROVAL||0,d.stages.FAILED||0,button("reportOpen","Ayrıntılar",d.day)])),
  "Türkiye saatiyle 00.06 sonrasında oluşturulur. Uygulama kapalı kaldıysa açılışta son yedi gün tamamlanır. En son 30 rapor gösterilir.")

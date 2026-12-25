@@ -21,6 +21,12 @@ jobs:
       - run: node --check isolated/worker.cjs
       - run: node --check isolated/agent.js
       - run: python -m pip check
+      - run: |
+          python -m pip install --no-deps --no-build-isolation build || python -m pip install wheel setuptools
+          python -m pip wheel --no-deps -w /tmp/ag-wheels .
+          python -m venv /tmp/ag-wheel-venv
+          /tmp/ag-wheel-venv/bin/python -m pip install /tmp/ag-wheels/*.whl fastapi pydantic pydantic-settings SQLAlchemy uvicorn alembic argon2-cffi httpx itsdangerous Authlib
+          (cd /tmp && /tmp/ag-wheel-venv/bin/python -c "import os, tempfile; from fastapi.testclient import TestClient; from app.product import auth, store; from app.product.main import create_app; from app.product.source import Orders; db=tempfile.mkdtemp(); s=store.connect('sqlite:///'+db+'/w.db'); store.migrate(s.kw['bind']); c=s(); auth.bootstrap(c,'local','wheeladmin','StrongPass-2026!'); c.close(); tc=TestClient(create_app(s, Orders('local', {}))); assert tc.get('/health', headers={'Host':'127.0.0.1:8765'}).status_code==200; assert tc.get('/', headers={'Host':'127.0.0.1:8765'}).status_code==200; assert tc.get('/workspace.js', headers={'Host':'127.0.0.1:8765'}).status_code==200")
       - run: python -B -m pytest -q -p no:cacheprovider
       - run: python -B -m checks.pilot
       - run: node --check app/product/web/workspace.js

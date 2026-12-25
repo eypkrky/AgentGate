@@ -53,8 +53,9 @@ Object.assign(messages,{
  SSRF_BLOCKED:"İstek parametrelerinde güvensiz veya iç ağ adresi tespit edildi.",
  PROXY_INPUT:"Proxy araç parametreleri izinli şemaya uymuyor.",
  PROXY_POLICY:"Proxy aracı güvenlik duvarı denetiminde.",
- BUDGET_LIMIT:"Ajanın 24 saatlik token veya maliyet bütçesi doldu.",
- BUDGET_WARNING:"Ajan günlük bütçe eşiğine yaklaştı."
+  BUDGET_LIMIT:"Ajanın 24 saatlik token veya maliyet bütçesi doldu.",
+  BUDGET_WARNING:"Ajan günlük bütçe eşiğine yaklaştı.",
+  BUDGET_COST_UNKNOWN:"USD bütçeli ajan için çağrı maliyeti bildirilmedi."
 })
 const option = (id,label) => '<option value="'+esc(id)+'">'+esc(label)+'</option>'
 const empty = text => '<p class="empty">'+esc(text)+'</p>'
@@ -83,8 +84,9 @@ $("detail").onclose=()=>{
   $("contents").replaceChildren()
   if(document.activeElement===document.body)document.querySelector("main h1")?.focus({preventScroll:true})
 }
+const apiBase = location.pathname.replace(/\/[^/]*$/, "")
 async function api(path,data,headers={}){
-  const res=await fetch("/v1/"+path,{method:data===undefined?"GET":"POST",
+  const res=await fetch(apiBase+"/v1/"+path,{method:data===undefined?"GET":"POST",
     headers:{"Content-Type":"application/json","X-AgentGate":"1",...headers},
     body:data===undefined?undefined:JSON.stringify(data)})
   const body=await res.json()
@@ -109,7 +111,7 @@ function login(){
   $("shell").innerHTML='<main class="authShell"><div class="authBar">'+brand+theme()+'</div>'+
     '<div class="authCard"><div class="authHead"><h1>'+(oidc?"Kurumsal oturum":inviteMode?"Daveti etkinleştir":"Oturum aç")+'</h1>'+
     '<p>'+(oidc?"Devam etmek için kurum hesabınızla doğrulayın.":"Yerel ajan güvenlik duvarı ve onay konsolu.")+'</p></div>'+
-    (oidc?'<a href="/v1/oidc/start" class="sso">Kurum hesabıyla giriş yap</a>':
+    (oidc?'<a href="'+apiBase+'/v1/oidc/start" class="sso">Kurum hesabıyla giriş yap</a>':
     form("login",
     field("Kullanıcı adı",entry("name","kullanici","text",'autocomplete="username" maxlength="48"'))+
     (inviteMode?field("Davet kodu",entry("token","","password",'autocomplete="off"')):"")+
@@ -166,10 +168,12 @@ function owners(name){
   return select(name,state.users.filter(u=>u.role==="support"&&u.active).map(u=>option(u.id,u.name)).join(""))
 }
 function formatBudget(b){
+  if(state.user.role==="support"||!state.budgets)return '<small>—</small>'
   if(!b||(b.max_tokens_day==null&&b.max_usd_day==null))return '<small>Sınırsız</small>'
   const parts=[]
   if(b.max_tokens_day!=null)parts.push(b.used_tokens_24h+" / "+b.max_tokens_day+" tok")
   if(b.max_usd_day!=null)parts.push("$"+Number(b.used_usd_24h).toFixed(2)+" / $"+Number(b.max_usd_day).toFixed(2))
+  if(b.unknown_cost_calls_24h>0)parts.push(b.unknown_cost_calls_24h+" bilinmeyen")
   return '<code>'+esc(parts.join(" · "))+'</code>'
 }
 function agents(){
@@ -208,7 +212,7 @@ function history(){
     '<small>Sayfa '+(offset/30+1)+'</small>'+(state.jobs.length===30?button("more","Sonraki →"):"")+'</div>')
 }
 function audit(){
-  const exportLinks=["admin","auditor"].includes(state.user.role)?'<a href="/v1/audit/export?format=jsonl" download class="btnLink">SIEM JSONL</a><a href="/v1/audit/export?format=cef" download class="btnLink">SIEM CEF</a>':""
+  const exportLinks=["admin","auditor"].includes(state.user.role)?'<a href="'+apiBase+'/v1/audit/export?format=jsonl" download class="btnLink">SIEM JSONL</a><a href="'+apiBase+'/v1/audit/export?format=cef" download class="btnLink">SIEM CEF</a>':""
   return block("Denetim kaydı",table(["Zaman","Olay","Kişi","Referans"],state.audit.map(e=>[
     fmt(e.created),esc(status[e.kind]||e.kind),person(e.actor),'<code>'+esc(e.ref.slice(0,10))+'</code>'])),"En yeni 40 olay",exportLinks)
 }
