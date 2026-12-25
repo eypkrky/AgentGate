@@ -6,6 +6,7 @@ import re
 import stat
 from contextlib import suppress
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from sqlalchemy import func
 
@@ -246,4 +247,5 @@ def delete_tool(folder):
         verify=storage.verify,
         storage=storage,
         classification="write",
+        root_dir=str(Path(folder).resolve()),
     )

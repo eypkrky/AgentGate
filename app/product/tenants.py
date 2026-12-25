@@ -137,10 +137,22 @@ def provision_tenant(
     }
 
 
+def _read_store(sessions) -> str | None:
+    try:
+        with sessions() as db:
+            inst = db.get(Installation, 1)
+            return inst.store if inst else None
+    finally:
+        engine = sessions.kw.get("bind")
+        if engine is not None:
+            engine.dispose()
+
+
 def list_tenants(*, root: Path | None = None, pg_url: str | None = None) -> list[dict]:
     pg = resolve_pg_url(pg_url)
     if pg:
         import psycopg
+        from psycopg import sql
 
         raw_pg = pg.replace("postgresql+psycopg://", "postgresql://", 1)
         with psycopg.connect(raw_pg) as conn:
@@ -148,23 +160,35 @@ def list_tenants(*, root: Path | None = None, pg_url: str | None = None) -> list
                 "SELECT schema_name FROM information_schema.schemata "
                 "WHERE schema_name LIKE 'tenant_%' ORDER BY schema_name"
             ).fetchall()
-        items = []
-        for (schema_name,) in rows:
-            slug = schema_name[len("tenant_") :].replace("_", "-")
-            try:
-                clean = validate_slug(slug)
-            except ValueError:
-                continue
-            url = tenant_db_url(clean, base_url=pg)
-            items.append(
-                {
-                    "slug": clean,
-                    "schema": schema_name,
-                    "db_url": url,
-                    "display_target": safe_db_label(url),
-                    "workspace_dir": None,
-                }
-            )
+            items = []
+            for (schema_name,) in rows:
+                slug = schema_name[len("tenant_") :].replace("_", "-")
+                try:
+                    clean = validate_slug(slug)
+                except ValueError:
+                    continue
+                store_name = None
+                try:
+                    row = conn.execute(
+                        sql.SQL("SELECT store FROM {}.installation WHERE id = 1").format(
+                            sql.Identifier(schema_name)
+                        )
+                    ).fetchone()
+                    if row:
+                        store_name = row[0]
+                except Exception:
+                    store_name = None
+                url = tenant_db_url(clean, base_url=pg)
+                items.append(
+                    {
+                        "slug": clean,
+                        "schema": schema_name,
+                        "store": store_name,
+                        "db_url": url,
+                        "display_target": safe_db_label(url),
+                        "workspace_dir": None,
+                    }
+                )
         return items
 
     base = _tenants_root(root)
@@ -184,6 +208,7 @@ def list_tenants(*, root: Path | None = None, pg_url: str | None = None) -> list
             items.append(
                 {
                     "slug": clean,
+                    "store": _read_store(connect(url)),
                     "db_url": url,
                     "display_target": safe_db_label(url),
                     "workspace_dir": str(entry / "workspace.db.files"),
@@ -200,7 +225,17 @@ def create_tenant_app(
     from .source import Orders
 
     sessions = connect(info["db_url"])
-    tenant_source = source or Orders(info["store"], {})
+    if source is None:
+        store_name = info.get("store")
+        if not store_name:
+            with sessions() as db:
+                inst = db.get(Installation, 1)
+                store_name = inst.store if inst else None
+        if not store_name:
+            raise ValueError("Kiracı mağaza bilgisi bulunamadı.")
+        tenant_source = Orders(store_name, {})
+    else:
+        tenant_source = source
     workspace = info.get("workspace_dir") or ""
     return create_app(
         sessions, tenant_source, plan=plan, tools=tools, workspace_dir=workspace
@@ -220,18 +255,39 @@ def _dirs_overlap(a: str, b: str) -> bool:
         return False
 
 
+def _app_workspace_dirs(app: FastAPI) -> set[str]:
+    dirs: set[str] = set()
+    ws = getattr(app.state, "workspace_dir", None)
+    if ws:
+        dirs.add(_normalize_dir(ws))
+    for item in getattr(app.state, "workspace_dirs", ()) or ():
+        if item:
+            dirs.add(_normalize_dir(item))
+    registry = getattr(app.state, "registry", None)
+    if registry is not None:
+        for tool in registry.tools.values():
+            root_dir = getattr(tool, "root_dir", None)
+            if root_dir:
+                dirs.add(_normalize_dir(root_dir))
+            elif tool.name.startswith("files.") and isinstance(tool.scope, str):
+                parts = tool.scope.split(":", 1)
+                if len(parts) == 2:
+                    candidate = parts[1].rsplit(":", 2)[0]
+                    if candidate and Path(candidate).is_absolute():
+                        dirs.add(_normalize_dir(candidate))
+    return dirs
+
+
 def create_multi_tenant_app(tenant_apps: dict[str, FastAPI]) -> FastAPI:
     seen_dirs: list[tuple[str, str]] = []
     validated: list[tuple[str, FastAPI]] = []
     for slug, app in tenant_apps.items():
         clean = validate_slug(slug)
-        ws = getattr(app.state, "workspace_dir", None)
-        if ws:
-            norm = _normalize_dir(ws)
+        for norm in sorted(_app_workspace_dirs(app)):
             for other_slug, other_norm in seen_dirs:
                 if _dirs_overlap(norm, other_norm):
                     raise ValueError(
-                        f"İki kiracı aynı çalışma dizinini paylaşamaz ({other_slug}, {clean})."
+                        f"İki kiracı aynı veya iç içe çalışma dizinini paylaşamaz ({other_slug}, {clean})."
                     )
             seen_dirs.append((clean, norm))
         validated.append((clean, app))

@@ -97,8 +97,19 @@ def create_app(
     app.state.ml_model = None
     app.state.planner = plan or planner.plan
     app.state.dummy = auth.hasher.hash(secrets.token_urlsafe(40))
+    tool_dirs = sorted(
+        {
+            str(Path(t.root_dir).resolve())
+            for t in app.state.registry.tools.values()
+            if getattr(t, "root_dir", None)
+        }
+        | ({bound_workspace} if bound_workspace else set())
+    )
     app.state.secure = secure
-    app.state.workspace_dir = bound_workspace
+    app.state.workspace_dirs = tuple(tool_dirs)
+    app.state.workspace_dir = bound_workspace or (
+        tool_dirs[0] if len(tool_dirs) == 1 else None
+    )
     if folder_name:
         app.state.folder_name = folder_name
     from .oidc import configure

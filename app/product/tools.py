@@ -31,6 +31,7 @@ class Tool:
     verify: Callable[[str, Proposal], None] | None = None
     classification: str = "read_trusted"
     accepts_args: Callable[[dict], dict] | None = None
+    root_dir: str | None = None
 
 
 @dataclass(frozen=True)

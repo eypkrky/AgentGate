@@ -136,6 +136,7 @@ def text_reader(folder):
         f"utf8-v1:{scope}",
         hint="notlar.txt",
         classification="read_untrusted",
+        root_dir=str(Path(folder).resolve()),
     )
 
 
@@ -233,6 +234,7 @@ def text_creator(folder):
         prepare=prepare,
         archive=archive,
         classification="write",
+        root_dir=str(Path(folder).resolve()),
     )
 
 
@@ -272,6 +274,7 @@ def text_updater(folder):
         archive=archive,
         verify=lambda name, proposal: verify_previous(path(name), proposal),
         classification="write",
+        root_dir=str(Path(folder).resolve()),
     )
 
 
