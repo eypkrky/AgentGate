@@ -19,8 +19,9 @@ function firewallPanel(){
    field("Kaynak deseni (glob)",entry("resource_pattern","*","text",'value="*" maxlength="120"'))+
    field("Karar (yalnız yükseltir)",select("action",option("BLOCK","Engelle")+option("APPROVAL","Onay iste")+option("MONITOR","İzle")+option("ALLOW","İzin ver")))+
    field("DLP kipi",select("dlp_mode",option("REDACT","Maskele")+option("BLOCK","Engelle")+option("MONITOR","İzle")+option("OFF","Kapalı")))+
-  '</div>'+
-  field("Yalnız kirli (tainted) oturumlarda uygula",'<input class="checkInput" name="tainted_only" type="checkbox">'),
+   field("Ajan kapsamı",agentOptions)+
+   field("Yalnız kirli (tainted) oturumlarda uygula",'<input class="checkInput" name="tainted_only" type="checkbox">')+
+  '</div>',
   "Kuralı kaydet"),
   "Kurallar aracın zorunlu en düşük denetim düzeyini hiçbir zaman düşüremez."):""
 

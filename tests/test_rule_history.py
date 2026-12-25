@@ -160,3 +160,31 @@ def test_reimporting_identical_settings_does_not_break_rollback(env):
     assert len(log(e)) == 2
     assert restore(e, 1, 2).status_code == 200
     assert rules(e) == []
+
+
+def test_postgres_runtime_role_covers_all_tables():
+    from app.product import container, store
+
+    statements = []
+
+    class FakeConnection:
+        def execute(self, statement):
+            statements.append(str(statement))
+            return self
+
+        def fetchone(self):
+            return (1,)
+
+    container.provision(FakeConnection(), "x" * 32)
+    insert_update = [
+        stmt
+        for stmt in statements
+        if stmt.startswith(("GRANT INSERT ", "GRANT INSERT, UPDATE", "GRANT UPDATE "))
+    ]
+    granted = set()
+    for stmt in insert_update:
+        tables_part = stmt.split(" ON ", 1)[1].split(" TO ", 1)[0]
+        granted.update(t.strip() for t in tables_part.split(","))
+    assert "firewall_revisions" in granted
+    missing = set(store.Base.metadata.tables) - granted
+    assert not missing, f"Missing runtime grants for tables: {sorted(missing)}"

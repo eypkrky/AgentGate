@@ -171,3 +171,23 @@ def test_worker_refuses_readable_or_missing_control_file():
             }
             with pytest.raises(OSError, match="işlemi durdu"):
                 box._run(root, command, sid, json.dumps(message).encode(), 6, 3)
+
+
+def test_write_all_handles_partial_pipe_writes_and_zero_write():
+    class PartialStream:
+        def __init__(self, limit):
+            self.limit = limit
+            self.buf = bytearray()
+
+        def write(self, data):
+            chunk = bytes(data[: self.limit])
+            self.buf.extend(chunk)
+            return len(chunk)
+
+    stream = PartialStream(limit=7)
+    payload = b"0123456789abcdef" * 5
+    box._write_all(stream, payload)
+    assert bytes(stream.buf) == payload
+
+    with pytest.raises(OSError, match="tamamlanamadı"):
+        box._write_all(PartialStream(limit=0), b"hello")

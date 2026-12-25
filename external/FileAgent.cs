@@ -1,5 +1,6 @@
 // Single-file Windows example. Reads one UTF-8 offer list and returns one decision.
 using System;
+using System.Collections.Generic;
 using System.Runtime.Serialization.Json;
 
 public static class FileAgent
@@ -29,10 +30,17 @@ public static class FileAgent
         int choice = -1;
         if (request.intent == "files.read" || request.intent == "files.update")
         {
+            var separators = new char[] { ' ', '\t', '\r', '\n', ',', ';', ':', '!', '?', '\'', '"', '(', ')' };
+            var words = new List<string>();
+            foreach (var raw in request.task.Split(separators, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var word = raw.TrimEnd('.');
+                if (word.Length > 0 && !words.Contains(word)) words.Add(word);
+            }
             for (int i = 0; i < request.offers.Length; i++)
             {
                 var offer = request.offers[i];
-                if (offer.tool != request.intent || !request.task.Contains(offer.resource)) continue;
+                if (offer.tool != request.intent || !words.Contains(offer.resource)) continue;
                 if (choice != -1)
                 {
                     Console.WriteLine("SKIP");

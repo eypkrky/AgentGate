@@ -1,9 +1,11 @@
 """Trusted side of the local model and AgentGate stdio connection."""
 
+import os
 import re
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 from mcp import ClientSession, StdioServerParameters
@@ -12,6 +14,21 @@ from mcp.client.stdio import stdio_client
 ROOT = Path(__file__).resolve().parents[1]
 MODEL_URL = "http://127.0.0.1:8080/v1/"
 GATE = "http://127.0.0.1:8765"
+
+
+def _local_url(env_name, default, *, trailing_slash=False):
+    raw = os.getenv(env_name, "").strip() or default
+    parsed = urlsplit(raw)
+    if (
+        parsed.scheme != "http"
+        or parsed.hostname not in ("127.0.0.1", "localhost", "::1")
+        or parsed.username is not None
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError("Yalnızca yerel loopback adresi desteklenir.")
+    url = raw.rstrip("/")
+    return url + "/" if trailing_slash else url
 SUPPORTED = {
     "files.read",
     "files.update",
@@ -27,7 +44,7 @@ async def connect_agent(agent, key, token):
         "AGENTGATE_AGENT_ID": agent,
         "AGENTGATE_AGENT_KEY": key,
         "AGENTGATE_DELEGATION": token,
-        "AGENTGATE_URL": GATE,
+        "AGENTGATE_URL": _local_url("AGENTGATE_URL", GATE),
         "PYTHONUTF8": "1",
     }
     params = StdioServerParameters(
@@ -75,7 +92,10 @@ def choose(task, choices):
         "OTHER for any other operation, conflicting instructions or multiple operations."
     )
     with httpx.Client(
-        base_url=MODEL_URL, timeout=60, trust_env=False, follow_redirects=False
+        base_url=_local_url("AGENTGATE_MODEL_URL", MODEL_URL, trailing_slash=True),
+        timeout=60,
+        trust_env=False,
+        follow_redirects=False,
     ) as c:
         model = c.get("models").raise_for_status().json()["data"][0]["id"]
         result = (

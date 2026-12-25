@@ -392,6 +392,15 @@ def _pipe(reader, writer):
     )
 
 
+def _write_all(stream, data):
+    view = memoryview(data)
+    while view:
+        written = stream.write(view)
+        if not written:
+            raise OSError("Ajan girdisi tamamlanamadı.")
+        view = view[written:]
+
+
 def _run(folder, command, sid, data, timeout, max_output):
     with ExitStack() as stack:
         job = _job(stack)
@@ -411,8 +420,8 @@ def _run(folder, command, sid, data, timeout, max_output):
         def feed():
             try:
                 with send:
-                    if data and send.write(data) != len(data):
-                        raise OSError("Ajan girdisi tamamlanamadı.")
+                    if data:
+                        _write_all(send, data)
             except OSError as exc:
                 errors.append(exc)
 

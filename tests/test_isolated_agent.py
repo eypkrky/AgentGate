@@ -158,3 +158,25 @@ def test_no_request_or_native_fallback_when_os_launch_fails():
             call.assert_not_called()
 
     asyncio.run(exercise())
+
+
+def test_local_url_accepts_loopback_and_rejects_remote(monkeypatch):
+    from examples.agent_host import _local_url
+
+    monkeypatch.setenv("AGENTGATE_URL", "http://127.0.0.1:8766")
+    assert _local_url("AGENTGATE_URL", "http://127.0.0.1:8765") == "http://127.0.0.1:8766"
+
+    monkeypatch.setenv("AGENTGATE_MODEL_URL", "http://localhost:8081/v1")
+    assert (
+        _local_url("AGENTGATE_MODEL_URL", "http://127.0.0.1:8080/v1/", trailing_slash=True)
+        == "http://localhost:8081/v1/"
+    )
+
+    for bad in (
+        "https://example.com",
+        "http://10.0.0.5:8765",
+        "http://user@127.0.0.1:8765",
+    ):
+        monkeypatch.setenv("AGENTGATE_URL", bad)
+        with pytest.raises(ValueError, match="loopback"):
+            _local_url("AGENTGATE_URL", "http://127.0.0.1:8765")

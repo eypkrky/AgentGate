@@ -37,7 +37,7 @@ def provision(connection, password):
         "GRANT INSERT, UPDATE, DELETE ON logins,firewall_rules,session_taints TO ag_web"
     )
     connection.execute(
-        "GRANT INSERT ON audit_events,policies,daily_reports TO ag_web"
+        "GRANT INSERT ON audit_events,policies,daily_reports,firewall_revisions TO ag_web"
     )
     connection.execute("GRANT UPDATE ON installation TO ag_web")
     connection.execute("GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO ag_web")
