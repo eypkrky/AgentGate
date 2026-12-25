@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from functools import partial
 from pathlib import Path
@@ -167,6 +168,12 @@ async def run_task(script, *, planner=None):
 
 
 def main(entrypoint):
+    for stream in (sys.stdout, sys.stderr):
+        if (
+            hasattr(stream, "reconfigure")
+            and (stream.encoding or "").lower().replace("-", "") != "utf8"
+        ):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     try:
         asyncio.run(entrypoint())
     except IsolationError as error:

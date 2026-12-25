@@ -3,6 +3,8 @@
 import asyncio
 import os
 import shutil
+import subprocess
+import sys
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -180,3 +182,20 @@ def test_local_url_accepts_loopback_and_rejects_remote(monkeypatch):
         monkeypatch.setenv("AGENTGATE_URL", bad)
         with pytest.raises(ValueError, match="loopback"):
             _local_url("AGENTGATE_URL", "http://127.0.0.1:8765")
+
+
+@runtime
+def test_cli_checks_succeed_under_cp1252_without_pythonutf8():
+    env = dict(os.environ)
+    env.pop("PYTHONUTF8", None)
+    env["PYTHONIOENCODING"] = "cp1252"
+    for module in ("examples.isolated_agent", "examples.external_agent"):
+        proc = subprocess.run(
+            [sys.executable, "-B", "-m", module, "--check"],
+            cwd=str(agent.ROOT),
+            env=env,
+            capture_output=True,
+            timeout=30,
+        )
+        assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
+        assert "Windows LPAC" in proc.stdout.decode("utf-8")

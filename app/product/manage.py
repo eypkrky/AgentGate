@@ -2,6 +2,7 @@
 
 import argparse
 import os
+import sys
 import threading
 import webbrowser
 from getpass import getpass
@@ -68,6 +69,12 @@ def port_occupied():
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        if (
+            hasattr(stream, "reconfigure")
+            and (stream.encoding or "").lower().replace("-", "") != "utf8"
+        ):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "operation",
