@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 
+import pytest
 from test_workspace import env as env
 
 from app.product.ml_ops import live_scorer
@@ -42,6 +43,7 @@ def test_ml_status_role_permissions(env):
 
 
 def test_ml_evaluate_synthetic_and_guards(env):
+    pytest.importorskip("sklearn")
     assert env.staff.post("/v1/ml/evaluate", json={"source": "synthetic"}).status_code == 403
 
     # Synthetic shadow scoring is forbidden.

@@ -194,3 +194,62 @@ def update_settings(
         "threshold": setting.threshold,
         "updated": setting.updated,
     }
+
+
+class CalibrateMlInput(Body):
+    source: Literal["synthetic", "reviewed"] = "synthetic"
+
+
+@router.post("/calibrate")
+def calibrate_ml(
+    data: CalibrateMlInput, actor=Depends(admin), db=Depends(session)
+):
+    if not sklearn_available():
+        raise HTTPException(
+            503, "scikit-learn kurulu değil. requirements-ml.txt ile kurun."
+        )
+    try:
+        rows = (
+            experiment.synthetic()
+            if data.source == "synthetic"
+            else experiment.reviewed(db)
+        )
+        training, future = experiment.partition(rows)
+        model = experiment.model_for(training)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from None
+
+    scores = [float(s) for s in -model.score_samples([vector(r.inputs) for r in future])]
+    positives = sum(r.label in ("REVIEW", "CONFIRMED") for r in future)
+    grid = (0.45, 0.50, 0.55, 0.60, 0.65, 0.70, 0.75, 0.80)
+    points = []
+    for threshold in grid:
+        hits = 0
+        flagged = 0
+        for score, obs in zip(scores, future):
+            if score >= threshold:
+                flagged += 1
+                if obs.label in ("REVIEW", "CONFIRMED"):
+                    hits += 1
+        precision = (hits / flagged) if flagged else 0.0
+        recall = (hits / positives) if positives else 0.0
+        f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) else 0.0
+        points.append(
+            {
+                "threshold": threshold,
+                "flagged": flagged,
+                "matches": hits,
+                "false_positives": flagged - hits,
+                "precision": round(precision, 3),
+                "recall": round(recall, 3),
+                "f1": round(f1, 3),
+            }
+        )
+    best = max(points, key=lambda p: (p["f1"], p["precision"]))
+    return {
+        "source": data.source,
+        "test": len(future),
+        "positives": positives,
+        "recommended": best["threshold"],
+        "points": points,
+    }

@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id)
 const esc = raw => String(raw ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c])
 const fmt = t => new Date(t * 1000).toLocaleString("tr-TR",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})
 const roles = {admin:"Yönetici",support:"Destek",auditor:"Denetçi",reviewer:"Onay sorumlusu"}
-const status = {ML_EVALUATED:"ML değerlendirmesi",ML_SETTINGS_UPDATED:"ML ayarı güncellendi",WEBHOOK_SAVED:"Webhook kaydedildi",WEBHOOK_DELETED:"Webhook silindi",SEMANTIC_INJECTION:"Anlamsal yönlendirme",FIREWALL_REVISION:"Kural sürümü kaydedildi",GRANT_CREATED:"Araç yetkisi verildi",GRANT_REVOKED:"Araç yetkisi geri alındı",RISK_ALERT:"Risk uyarısı",DLP_ALERT:"DLP uyarısı",INJECTION_ALERT:"Yönlendirme uyarısı",FIREWALL_BLOCK:"Güvenlik duvarı engeli",FIREWALL_RULE_SAVED:"Güvenlik duvarı kuralı kaydedildi",FIREWALL_RULE_DELETED:"Güvenlik duvarı kuralı silindi",FIREWALL_IMPORTED:"Güvenlik duvarı kuralları içe aktarıldı",TAINT_CLEARED:"Oturum işareti temizlendi",WAITING:"Onay bekliyor",READY:"Onaylandı",REJECTED:"Reddedildi",BLOCKED:"Engellendi",
+const status = {BUDGET_UPDATED:"Ajan bütçesi güncellendi",ML_EVALUATED:"ML değerlendirmesi",ML_SETTINGS_UPDATED:"ML ayarı güncellendi",WEBHOOK_SAVED:"Webhook kaydedildi",WEBHOOK_DELETED:"Webhook silindi",SEMANTIC_INJECTION:"Anlamsal yönlendirme",FIREWALL_REVISION:"Kural sürümü kaydedildi",GRANT_CREATED:"Araç yetkisi verildi",GRANT_REVOKED:"Araç yetkisi geri alındı",RISK_ALERT:"Risk uyarısı",DLP_ALERT:"DLP uyarısı",INJECTION_ALERT:"Yönlendirme uyarısı",FIREWALL_BLOCK:"Güvenlik duvarı engeli",FIREWALL_RULE_SAVED:"Güvenlik duvarı kuralı kaydedildi",FIREWALL_RULE_DELETED:"Güvenlik duvarı kuralı silindi",FIREWALL_IMPORTED:"Güvenlik duvarı kuralları içe aktarıldı",TAINT_CLEARED:"Oturum işareti temizlendi",WAITING:"Onay bekliyor",READY:"Onaylandı",REJECTED:"Reddedildi",BLOCKED:"Engellendi",
   RUNNING:"Kaynak sorgulanıyor",PLANNING:"Değerlendiriliyor",SUCCESS:"Tamamlandı",CANCELLED:"İptal edildi",
   FAILED:"Hata",UNKNOWN:"Sonuç belirsiz",EXPIRED:"Süresi doldu",ALLOW:"İzin verildi",MONITOR:"İzleniyor",
   APPROVAL:"Onay gerekli",BLOCK:"Engellendi",DECIDED:"Karar kaydedildi",SOURCE_STARTED:"Kaynağa iletildi",
@@ -52,7 +52,9 @@ Object.assign(messages,{
  FIREWALL_RULE:"Güvenlik duvarı kuralı işlemi sınırlandırdı.",
  SSRF_BLOCKED:"İstek parametrelerinde güvensiz veya iç ağ adresi tespit edildi.",
  PROXY_INPUT:"Proxy araç parametreleri izinli şemaya uymuyor.",
- PROXY_POLICY:"Proxy aracı güvenlik duvarı denetiminde."
+ PROXY_POLICY:"Proxy aracı güvenlik duvarı denetiminde.",
+ BUDGET_LIMIT:"Ajanın 24 saatlik token veya maliyet bütçesi doldu.",
+ BUDGET_WARNING:"Ajan günlük bütçe eşiğine yaklaştı."
 })
 const option = (id,label) => '<option value="'+esc(id)+'">'+esc(label)+'</option>'
 const empty = text => '<p class="empty">'+esc(text)+'</p>'
@@ -163,13 +165,21 @@ function team(){
 function owners(name){
   return select(name,state.users.filter(u=>u.role==="support"&&u.active).map(u=>option(u.id,u.name)).join(""))
 }
+function formatBudget(b){
+  if(!b||(b.max_tokens_day==null&&b.max_usd_day==null))return '<small>Sınırsız</small>'
+  const parts=[]
+  if(b.max_tokens_day!=null)parts.push(b.used_tokens_24h+" / "+b.max_tokens_day+" tok")
+  if(b.max_usd_day!=null)parts.push("$"+Number(b.used_usd_24h).toFixed(2)+" / $"+Number(b.max_usd_day).toFixed(2))
+  return '<code>'+esc(parts.join(" · "))+'</code>'
+}
 function agents(){
   const admin=state.user.role==="admin"
+  const budgetMap=Object.fromEntries((state.budgets?.items||[]).map(b=>[b.agent,b]))
   return (admin?block("Ajan ekle",form("agent",'<div class="columns">'+field("Ad",entry("name","Destek ajanı"))+
     field("Sahip",owners("owner"))+'</div>',"Ajanı ekle"),"Her ajanın sahibini belirleyin. Araç erişimini ayrıca verin."):"")+
-    block("Ajan erişimi",table(["Ajan","Sahip","Durum","Bitiş","İşlem"],state.agents.map(a=>[esc(a.name),person(a.owner),
-    pill(a.active?"SUCCESS":"BLOCKED",a.active?"Aktif":"Durduruldu"),fmt(a.expiry),
-    admin?(a.active?button("suspend","Durdur",a.id,"danger")+button("rotate",a.external?"Anahtarı yenile":"API anahtarı",a.id):button("resume","Aç",a.id)):
+    block("Ajan erişimi",table(["Ajan","Sahip","Durum","24s bütçe","Bitiş","İşlem"],state.agents.map(a=>[esc(a.name),person(a.owner),
+    pill(a.active?"SUCCESS":"BLOCKED",a.active?"Aktif":"Durduruldu"),formatBudget(budgetMap[a.id]),fmt(a.expiry),
+    admin?button("budgetOpen","Bütçe",a.id)+(a.active?button("suspend","Durdur",a.id,"danger")+button("rotate",a.external?"Anahtarı yenile":"API anahtarı",a.id):button("resume","Aç",a.id)):
       (a.active&&a.external&&state.source!=="Kapalı"?button("delegate","Sipariş erişimi ver",a.id):"—")])))
 }
 function assignments(){
@@ -275,6 +285,7 @@ async function refresh(){
     if(view==="metrics")state.activity=await api("insights/activity?"+new URLSearchParams(Object.entries(activityFilter).filter(([,v])=>v)))
     if(view==="reports")state.reports=await api("insights/reports")
     if(view==="ml")state.ml=await api("ml/status")
+    if(view==="agents")state.budgets=await api("budgets")
   }
   if(view==="health" && state.user.role==="admin")state.operations=await api("operations")
   if(view==="versions"&&state.versions_enabled)state.versions=await api("versions?offset="+offset+"&name="+encodeURIComponent(versionFilter))
@@ -355,6 +366,16 @@ async function act(action,id){
   if(action.startsWith("version"))return versionAction(action,id)
   if(action.startsWith("quarantine"))return quarantineAction(action,id)
   if(action.startsWith("grant"))return toolAction(action,id)
+  if(action==="budgetOpen"){
+    const b=(state.budgets?.items||[]).find(x=>x.agent===id)||{}
+    const agentName=state.agents.find(a=>a.id===id)?.name||id.slice(0,8)
+    return dialog("Ajan bütçesi · "+agentName,form("budgetForm",
+      '<input type="hidden" name="agent" value="'+esc(id)+'">'+
+      field("Günlük token sınırı (boş = sınırsız)",'<input name="max_tokens_day" type="number" min="1" max="1000000000" value="'+(b.max_tokens_day??"")+'">')+
+      field("Günlük USD sınırı (boş = sınırsız)",'<input name="max_usd_day" type="number" step="0.001" min="0.001" max="1000000" value="'+(b.max_usd_day??"")+'">')+
+      field("Uyarı eşiği (%)",'<input name="warn_pct" type="number" min="50" max="99" value="'+(b.warn_pct??80)+'" required>'),
+      "Bütçeyi kaydet"))
+  }
   if(action==="seen"){await api("insights/ack",{cursor:+id});return refresh()}
   if(action==="agentView"){activityFilter={agent:id,user:"",hours:activityFilter.hours};return refresh()}
   if(action==="reportOpen")return reportDetail(id)
@@ -413,6 +434,16 @@ async function submit(formEl){
   const data=Object.fromEntries(new FormData(formEl))
   if(formEl.id.startsWith("fw"))return firewallSubmit(formEl.id,data)
   if(formEl.id==="mlSettingsForm"||formEl.id==="whCreateForm")return opsSubmit(formEl,data)
+  if(formEl.id==="budgetForm"){
+    await api("agents/"+data.agent+"/budget",{
+      max_tokens_day:data.max_tokens_day?Number(data.max_tokens_day):null,
+      max_usd_day:data.max_usd_day?Number(data.max_usd_day):null,
+      warn_pct:Number(data.warn_pct)
+    })
+    $("detail").close()
+    await refresh()
+    return toast("Ajan bütçesi güncellendi.")
+  }
   if(formEl.id==="versionFilter"){versionFilter=data.name.trim();offset=0;return refresh()}
   if(formEl.id==="grantForm")return saveGrant(data)
   if(formEl.id==="writeForm")return submitWrite(formEl,data)

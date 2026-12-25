@@ -14,6 +14,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from . import (
     admin,
     auth,
+    budgets,
     firewall,
     gateway,
     insights,
@@ -148,6 +149,7 @@ def create_app(sessions=None, source=None, plan=None, *, tools=()):
     for module in (
         auth,
         gateway,
+        budgets,
         admin,
         firewall,
         rule_history,

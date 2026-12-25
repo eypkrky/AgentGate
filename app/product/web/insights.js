@@ -65,6 +65,7 @@ function alertsPage(){
   whForm+(hooks.length?table(["Ad","Hedef","Olaylar","Son durum","Durum","İşlem"],whRows):empty("Henüz webhook tanımlanmadı.")),
   "Yalnızca üstveri (olay kodu, zaman ve kimlik) gönderilir. Ham sırlar ve dosya içerikleri asla paylaşılmaz.")
 }
+let mlCalibration=null
 function mlPanel(){
  const m=state.ml
  if(!m)return empty("ML durumu yükleniyor...")
@@ -79,6 +80,7 @@ function mlPanel(){
  const controls=isAdmin?
   '<div class="row">'+
    button("mlEvalSynthetic","Sentetik kıyaslama çalıştır")+
+   button("mlCalibrate","Eşik kalibrasyonu")+
    button("mlEvalReviewed","Gerçek veriyle eğit ve skorla","","")+
   '</div>'+
   form("mlSettingsForm",
@@ -87,6 +89,15 @@ function mlPanel(){
     field("Anomali eşiği (0.40 – 0.95)",'<input name="threshold" type="number" step="0.01" min="0.40" max="0.95" value="'+esc(m.threshold)+'" required>')+
    '</div>',
    "ML ayarını kaydet"):""
+ const cal=mlCalibration
+ const calHtml=cal?block("Eşik kalibrasyonu · Önerilen "+Number(cal.recommended).toFixed(2),
+  table(["Eşik","İşaretlenen","Eşleşme","Yanlış pozitif","Precision","Recall","F1",""],
+   (cal.points||[]).map(p=>[
+    '<code>'+Number(p.threshold).toFixed(2)+'</code>'+(p.threshold===cal.recommended?' <span class="pill ALLOW">Önerilen</span>':""),
+    p.flagged,p.matches,p.false_positives,pct(p.precision),pct(p.recall),pct(p.f1),
+    isAdmin?button("mlApplyThreshold","Uygula",p.threshold):"—"
+   ])),
+  "Test seti: "+cal.test+" kayıt · "+cal.positives+" riskli örnek ("+esc(cal.source)+")."):""
  const rep=m.last_report
  const reportHtml=rep?
   table(["Model","Eşleşme","Gereksiz","Kaçan","Precision","Recall"],
@@ -103,6 +114,7 @@ function mlPanel(){
    (!m.ml_available?'<p class="alert">scikit-learn kurulu değil. requirements-ml.txt ile kurun.</p>':"")+controls,
    "Canlı ML katmanı hiçbir zaman otomatik engelleme yapmaz; yalnızca eşik üzerindeki ALLOW kararlarını MONITOR düzeyine yükseltir.")+
   block("Son değerlendirme raporu",reportHtml,"Zaman ve oturum ayrımlı (sızıntısız) ilk %10 inceleme bütçesi kıyaslaması.")+
+  calHtml+
   block("En yüksek gölge anomali skorları",shadowRows.length?table(["Zaman","Araç","Kullanıcı","Karar","Skor",""],shadowRows):empty("Henüz gölge skor üretilmedi."))
 }
 async function opsAction(action,id){
@@ -110,6 +122,16 @@ async function opsAction(action,id){
   await api("ml/evaluate",{source:"synthetic",shadow:false})
   await refresh()
   return toast("Sentetik kıyaslama tamamlandı.")
+ }
+ if(action==="mlCalibrate"){
+  mlCalibration=await api("ml/calibrate",{source:"synthetic"})
+  render()
+  return toast("Eşik kalibrasyonu hazır · Önerilen: "+Number(mlCalibration.recommended).toFixed(2))
+ }
+ if(action==="mlApplyThreshold"){
+  await api("ml/settings",{monitor_enabled:Boolean(state.ml?.monitor_enabled),threshold:Number(id)})
+  await refresh()
+  return toast("Anomali eşiği "+Number(id).toFixed(2)+" olarak kaydedildi.")
  }
  if(action==="mlEvalReviewed"){
   const res=await api("ml/evaluate",{source:"reviewed",shadow:true})
@@ -193,6 +215,7 @@ function riskDetail(job){
 function clearPrivate(){
  alertFeed=null;latestAlert=0
  if(typeof fwResult!=="undefined")fwResult=null
+ mlCalibration=null
  activityFilter={agent:"",user:"",hours:"24"}
 }
 function badge(){

@@ -257,6 +257,25 @@ class LoginAttempt(Base):
     ip_key = Column(String(64), nullable=False, index=True)
 
 
+class AgentBudget(Base):
+    __tablename__ = "agent_budgets"
+    agent = Column(ForeignKey("workers.id"), primary_key=True)
+    max_tokens_day = Column(Integer)
+    max_usd_day = Column(Float)
+    warn_pct = Column(Integer, nullable=False, default=80)
+    updated = Column(Integer, nullable=False, default=now)
+
+
+class BudgetUsage(Base):
+    __tablename__ = "budget_usage"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    agent = Column(String(32), nullable=False, index=True)
+    job_id = Column(String(32), nullable=False, index=True)
+    tokens = Column(Integer, nullable=False, default=0)
+    cost_usd = Column(Float, nullable=False, default=0.0)
+    created = Column(Integer, nullable=False, default=now, index=True)
+
+
 WEBHOOK_KINDS = frozenset(
     {
         "FIREWALL_BLOCK",

@@ -1,6 +1,7 @@
 """Single admission and delivery path for interactive, model, proxy and delegated requests."""
 
 import hashlib
+import json
 import secrets
 import time
 from typing import Literal
@@ -10,6 +11,8 @@ from pydantic import Field
 
 from .auth import Body, human, identify, session
 from .behavior import control, measure
+from .budgets import check_budget, record_usage
+from .decisions import escalate
 from .firewall import inspect_request
 from .ml_ops import live_scorer
 from .inspector import (
@@ -30,6 +33,11 @@ from .tools import NAME, ORDER_STATUS
 router = APIRouter(prefix="/v1")
 
 
+class UsageInput(Body):
+    tokens: int = Field(default=0, ge=0, le=10_000_000)
+    cost_usd: float = Field(default=0.0, ge=0.0, le=10_000.0)
+
+
 class Query(Body):
     assignment: str = Field(pattern="^[a-f0-9]{32}$")
     agent: str = Field(pattern="^[a-f0-9]{32}$")
@@ -37,6 +45,7 @@ class Query(Body):
     arguments: dict = Field(default_factory=dict)
     profile: str = Field(default="default", pattern="^[a-z][a-z0-9_-]{0,31}$")
     task: str | None = Field(default=None, min_length=3, max_length=250)
+    usage: UsageInput | None = None
 
 
 class Review(Body):
@@ -477,6 +486,22 @@ def submit(
     t = now()
     features = measure(db, actor.user, agent.id, target, actor.session, t)
     taint = get_taint(db, actor.session)
+    volume_ctrl = control(features, policy)
+    payload_size = len(
+        json.dumps(
+            {"arguments": data.arguments, "task": data.task},
+            ensure_ascii=False,
+        ).encode("utf-8")
+    )
+    budget_ctrl, eff_tokens, eff_usd = check_budget(
+        db,
+        agent.id,
+        tokens=data.usage.tokens if data.usage else 0,
+        cost_usd=data.usage.cost_usd if data.usage else 0.0,
+        payload_bytes=payload_size,
+    )
+    if budget_ctrl is not None:
+        volume_ctrl = escalate(volume_ctrl, budget_ctrl)
     report = inspect_request(
         db,
         action=action,
@@ -486,7 +511,7 @@ def submit(
         taint=taint,
         arguments=data.arguments,
         task=data.task,
-        volume=control(features, policy),
+        volume=volume_ctrl,
         scorer=lambda: live_scorer(request.app, db, features),
     )
     fw, risk = report.rule, report.risk
@@ -547,6 +572,8 @@ def submit(
         risk["minimum"] = "APPROVAL" if action.review else action.tool.minimum.action
     risk["profile"] = data.profile if data.task else None
     risk["channel"] = "external" if actor.agent else ("model" if data.task else "form")
+    if eff_tokens > 0 or eff_usd > 0.0:
+        risk["budget"] = {"tokens": eff_tokens, "cost_usd": round(eff_usd, 6)}
     risk["limits"] = {
         "monitor": policy.monitor_at,
         "review": policy.review_at,
@@ -573,6 +600,8 @@ def submit(
         stage="BLOCKED" if decision == "BLOCK" else "PLANNING",
     )
     db.add(job)
+    if decision != "BLOCK":
+        record_usage(db, agent.id, job.id, eff_tokens, eff_usd)
     audit(
         db,
         actor.user,
