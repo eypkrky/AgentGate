@@ -17,10 +17,12 @@ from . import (
     firewall,
     gateway,
     insights,
+    ml_ops,
     operations,
     planner,
     rule_history,
     version_api,
+    webhooks,
 )
 from .mcp_proxy import load_configured_upstreams
 from .proposals import Proposals
@@ -74,6 +76,7 @@ def create_app(sessions=None, source=None, plan=None, *, tools=()):
         [order_tool(lambda: app.state.source), *workspace_tools, *upstream_tools]
     )
     app.state.proposals = Proposals()
+    app.state.ml_model = None
     app.state.planner = plan or planner.plan
     app.state.dummy = auth.hasher.hash(secrets.token_urlsafe(40))
     app.state.secure = secure
@@ -141,12 +144,15 @@ def create_app(sessions=None, source=None, plan=None, *, tools=()):
             ready = db.get(Installation, 1) is not None
         return JSONResponse({"database": ready}, status_code=200 if ready else 503)
 
+    webhooks.install_listeners()
     for module in (
         auth,
         gateway,
         admin,
         firewall,
         rule_history,
+        ml_ops,
+        webhooks,
         operations,
         insights,
         version_api,

@@ -16,6 +16,7 @@ from .store import (
     Grant,
     Installation,
     Login,
+    LoginAttempt,
     Policy,
     SessionTaint,
     User,
@@ -85,13 +86,45 @@ class LoginLimiter:
         bucket.append(t)
         store.move_to_end(key)
 
-    def check(self, *, user: str, ip: str):
+    def check(self, *, user: str, ip: str, db=None):
+        user_key = (user or "").strip().lower()[:64]
+        ip_key = (ip or "local")[:64]
+        if db is not None:
+            t = now()
+            cutoff = t - self.window
+            db.query(LoginAttempt).filter(LoginAttempt.created < cutoff).delete()
+            total_count = (
+                db.query(LoginAttempt).filter(LoginAttempt.created >= cutoff).count()
+            )
+            ip_count = (
+                db.query(LoginAttempt)
+                .filter(LoginAttempt.created >= cutoff, LoginAttempt.ip_key == ip_key)
+                .count()
+            )
+            user_count = (
+                db.query(LoginAttempt)
+                .filter(
+                    LoginAttempt.created >= cutoff, LoginAttempt.user_key == user_key
+                )
+                .count()
+                if user_key
+                else 0
+            )
+            if (
+                user_count >= self.per_user
+                or ip_count >= self.per_ip
+                or total_count >= self.total
+            ):
+                db.commit()
+                raise HTTPException(429, "Giriş sınırı aşıldı. Bir dakika bekleyin.")
+            db.add(LoginAttempt(created=t, user_key=user_key, ip_key=ip_key))
+            # Persist attempt immediately so subsequent 401/403 rollbacks do not erase it.
+            db.commit()
+            return
         with self._lock:
             t = time.monotonic()
             cutoff = t - self.window
             self._prune(self._global, cutoff)
-            user_key = (user or "").strip().lower()[:64]
-            ip_key = (ip or "local")[:64]
             user_bucket = self._touch(self._by_user, user_key, cutoff) if user_key else None
             ip_bucket = self._touch(self._by_ip, ip_key, cutoff)
             if (
@@ -215,17 +248,17 @@ def admin(actor=Depends(human)):
     return actor
 
 
-def limit_login(request: Request | None = None, name: str = ""):
-    # Local single-worker deployment. Reverse proxy must additionally enforce edge limits.
+def limit_login(request: Request | None = None, name: str = "", db=None):
+    # DB-backed across workers when a session is provided; proxy should also enforce edge limits.
     ip = request.client.host if (request and request.client) else "local"
-    attempts.check(user=name, ip=ip)
+    attempts.check(user=name, ip=ip, db=db)
 
 
 @router.post("/activate")
 def activate(data: Activation, request: Request, db=Depends(session)):
     if request.app.state.oidc:
         raise HTTPException(403, "Kurumsal giriş gerekli.")
-    limit_login(request, data.name)
+    limit_login(request, data.name, db=db)
     lock(db)
     user = (
         db.query(User)
@@ -245,7 +278,7 @@ def activate(data: Activation, request: Request, db=Depends(session)):
 def login(data: Credentials, request: Request, response: Response, db=Depends(session)):
     if request.app.state.oidc:
         raise HTTPException(403, "Kurumsal giriş gerekli.")
-    limit_login(request, data.name)
+    limit_login(request, data.name, db=db)
     user = db.query(User).filter_by(name=data.name).first()
     sso_user = bool(user and user.active and user.external_id)
     target_hash = (

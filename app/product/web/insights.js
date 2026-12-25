@@ -38,10 +38,114 @@ function metrics(){
 }
 function alertsPage(){
  const feed=alertFeed||{items:[],unread:0,cursor:0}
- return block("Son yedi gün · "+feed.unread+" okunmamış",'<div class="row"><small id="feedTime" role="status">5 saniyede bir yenilenir</small>'+
+ const mainPanel=block("Son yedi gün · "+feed.unread+" okunmamış",'<div class="row"><small id="feedTime" role="status">5 saniyede bir yenilenir</small>'+
  (feed.unread?button("seen","Tümünü okundu işaretle",feed.items[0]?.id||0):"")+'</div>'+
  feed.items.map(e=>'<div class="signal '+(e.id>feed.cursor?"unread":"")+'"><div><strong>'+esc(status[e.kind]||e.kind)+'</strong><p>'+esc(messages[e.code]||e.code||"")+'</p><small>'+fmt(e.time)+' · '+person(e.actor)+'</small></div>'+(e.ref?button("detail","İncele",e.ref):"")+'</div>').join("")+
  (!feed.items.length?empty("Henüz uyarı yok."):""),"En yeni 50 uyarı burada görünür. Okundu bilgisi hesabınıza özeldir.")
+ if(state.user.role!=="admin")return mainPanel
+ const hooks=state.webhooks?.items||[]
+ const eventOptions=(state.webhooks?.events||["FIREWALL_BLOCK","REVIEW_REQUESTED","DLP_ALERT","INJECTION_ALERT","FIREWALL_REVISION","FAILED","PAUSED"])
+ const whRows=hooks.map(h=>[
+  '<strong>'+esc(h.name)+'</strong>'+(h.has_secret?' <small class="pill ALLOW">HMAC</small>':""),
+  '<code>'+esc(h.url)+'</code>',
+  (h.events||[]).map(ev=>'<code>'+esc(ev)+'</code>').join(" "),
+  h.last_status?pill(h.last_status<400?"SUCCESS":"BLOCKED","HTTP "+h.last_status):h.last_error?pill("BLOCKED",h.last_error):"—",
+  h.enabled?pill("SUCCESS","Etkin"):pill("BLOCKED","Kapalı"),
+  button("whTest","Sına",h.id)+button("whToggle",h.enabled?"Kapat":"Aç",h.id+"/"+(!h.enabled))+button("whDelete","Sil",h.id,"danger")
+ ])
+ const whForm=form("whCreateForm",
+  '<div class="columns">'+
+   field("Ad",entry("name","Slack Güvenlik","text",'minlength="2" maxlength="80"'))+
+   field("HTTPS URL",entry("url","https://hooks.example.com/agentgate","url",'maxlength="500"'))+
+   field("İmza sırrı (isteğe bağlı)",'<input name="secret" type="password" maxlength="128" autocomplete="off" placeholder="HMAC-SHA256">')+
+   field("Olaylar",'<select name="events" multiple required>'+eventOptions.map(ev=>'<option value="'+esc(ev)+'" selected>'+esc(status[ev]||ev)+'</option>').join("")+'</select>')+
+  '</div>',
+  "Webhook ekle")
+ return mainPanel+block("Webhook bildirimleri · "+hooks.length,
+  whForm+(hooks.length?table(["Ad","Hedef","Olaylar","Son durum","Durum","İşlem"],whRows):empty("Henüz webhook tanımlanmadı.")),
+  "Yalnızca üstveri (olay kodu, zaman ve kimlik) gönderilir. Ham sırlar ve dosya içerikleri asla paylaşılmaz.")
+}
+function mlPanel(){
+ const m=state.ml
+ if(!m)return empty("ML durumu yükleniyor...")
+ const isAdmin=state.user.role==="admin"
+ const pct=v=>v==null?"—":(v*100).toFixed(1)+"%"
+ const cards=[
+  ["Etiketli kayıt (30g)",m.labeled_total+" / "+m.min_required],
+  ["Gölge skorlu iş",m.shadow_count],
+  ["Canlı izleme",m.monitor_enabled?"Açık":"Kapalı"],
+  ["Model durumu",m.model_loaded?"Bellekte":"Yüklü değil"]
+ ]
+ const controls=isAdmin?
+  '<div class="row">'+
+   button("mlEvalSynthetic","Sentetik kıyaslama çalıştır")+
+   button("mlEvalReviewed","Gerçek veriyle eğit ve skorla","","")+
+  '</div>'+
+  form("mlSettingsForm",
+   '<div class="columns">'+
+    field("Canlı MONITOR yükseltmesi",'<input class="checkInput" name="monitor_enabled" type="checkbox"'+(m.monitor_enabled?" checked":"")+'>')+
+    field("Anomali eşiği (0.40 – 0.95)",'<input name="threshold" type="number" step="0.01" min="0.40" max="0.95" value="'+esc(m.threshold)+'" required>')+
+   '</div>',
+   "ML ayarını kaydet"):""
+ const rep=m.last_report
+ const reportHtml=rep?
+  table(["Model","Eşleşme","Gereksiz","Kaçan","Precision","Recall"],
+   [["Kurallar",rep.rules.matches,rep.rules.unnecessary,rep.rules.missed,pct(rep.rules.precision),pct(rep.rules.recall)],
+    ["IsolationForest",rep.isolation_forest.matches,rep.isolation_forest.unnecessary,rep.isolation_forest.missed,pct(rep.isolation_forest.precision),pct(rep.isolation_forest.recall)],
+    ...(rep.extra_trees?[["ExtraTrees",rep.extra_trees.matches,rep.extra_trees.unnecessary,rep.extra_trees.missed,pct(rep.extra_trees.precision),pct(rep.extra_trees.recall)]]:[])])+
+  '<small>Kaynak: '+esc(rep.source)+' · Eğitim: '+rep.train+' · Test: '+rep.test+(rep.scored!=null?' · Yeni gölge puan: '+rep.scored:"")+'</small>':
+  empty("Henüz bir değerlendirme çalıştırılmadı.")
+ const shadowRows=(m.top_shadow||[]).map(s=>[
+  fmt(s.created),'<code>'+esc(s.tool)+'</code>',person(s.user),pill(s.decision),'<code>'+Number(s.score).toFixed(4)+'</code>',button("detail","İncele",s.id)
+ ])
+ return summaryCards(cards)+
+  block("Model eğitimi ve canlı izleme",
+   (!m.ml_available?'<p class="alert">scikit-learn kurulu değil. requirements-ml.txt ile kurun.</p>':"")+controls,
+   "Canlı ML katmanı hiçbir zaman otomatik engelleme yapmaz; yalnızca eşik üzerindeki ALLOW kararlarını MONITOR düzeyine yükseltir.")+
+  block("Son değerlendirme raporu",reportHtml,"Zaman ve oturum ayrımlı (sızıntısız) ilk %10 inceleme bütçesi kıyaslaması.")+
+  block("En yüksek gölge anomali skorları",shadowRows.length?table(["Zaman","Araç","Kullanıcı","Karar","Skor",""],shadowRows):empty("Henüz gölge skor üretilmedi."))
+}
+async function opsAction(action,id){
+ if(action==="mlEvalSynthetic"){
+  await api("ml/evaluate",{source:"synthetic",shadow:false})
+  await refresh()
+  return toast("Sentetik kıyaslama tamamlandı.")
+ }
+ if(action==="mlEvalReviewed"){
+  const res=await api("ml/evaluate",{source:"reviewed",shadow:true})
+  await refresh()
+  return toast("Eğitim tamamlandı · "+((res.scored||0))+" iş puanlandı.")
+ }
+ if(action==="whTest"){
+  const res=await api("webhooks/"+id+"/test",{})
+  await refresh()
+  return toast(res.ok?"Webhook sınaması başarılı (HTTP "+res.status+").":"Webhook hatası: "+(res.error||res.status))
+ }
+ if(action==="whToggle"){
+  const [wid,next]=id.split("/")
+  await api("webhooks/"+wid+"/toggle",{enabled:next==="true"})
+  await refresh()
+  return toast("Webhook güncellendi.")
+ }
+ if(action==="whDelete"){
+  if(!confirm("Bu webhook silinsin mi?"))return
+  await api("webhooks/"+id+"/delete",{})
+  await refresh()
+  return toast("Webhook silindi.")
+ }
+}
+async function opsSubmit(formEl,data){
+ if(formEl.id==="mlSettingsForm"){
+  await api("ml/settings",{monitor_enabled:data.monitor_enabled==="on",threshold:Number(data.threshold)})
+  await refresh()
+  return toast("ML ayarı kaydedildi.")
+ }
+ if(formEl.id==="whCreateForm"){
+  const selected=[...formEl.elements.events.selectedOptions].map(o=>o.value)
+  await api("webhooks",{name:data.name,url:data.url,secret:data.secret||null,events:selected,enabled:true})
+  await refresh()
+  return toast("Webhook kaydedildi.")
+ }
 }
 function reportsPage(){
  const data=state.reports

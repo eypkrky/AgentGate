@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id)
 const esc = raw => String(raw ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c])
 const fmt = t => new Date(t * 1000).toLocaleString("tr-TR",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})
 const roles = {admin:"Yönetici",support:"Destek",auditor:"Denetçi",reviewer:"Onay sorumlusu"}
-const status = {FIREWALL_REVISION:"Kural sürümü kaydedildi",GRANT_CREATED:"Araç yetkisi verildi",GRANT_REVOKED:"Araç yetkisi geri alındı",RISK_ALERT:"Risk uyarısı",DLP_ALERT:"DLP uyarısı",INJECTION_ALERT:"Yönlendirme uyarısı",FIREWALL_BLOCK:"Güvenlik duvarı engeli",FIREWALL_RULE_SAVED:"Güvenlik duvarı kuralı kaydedildi",FIREWALL_RULE_DELETED:"Güvenlik duvarı kuralı silindi",FIREWALL_IMPORTED:"Güvenlik duvarı kuralları içe aktarıldı",TAINT_CLEARED:"Oturum işareti temizlendi",WAITING:"Onay bekliyor",READY:"Onaylandı",REJECTED:"Reddedildi",BLOCKED:"Engellendi",
+const status = {ML_EVALUATED:"ML değerlendirmesi",ML_SETTINGS_UPDATED:"ML ayarı güncellendi",WEBHOOK_SAVED:"Webhook kaydedildi",WEBHOOK_DELETED:"Webhook silindi",SEMANTIC_INJECTION:"Anlamsal yönlendirme",FIREWALL_REVISION:"Kural sürümü kaydedildi",GRANT_CREATED:"Araç yetkisi verildi",GRANT_REVOKED:"Araç yetkisi geri alındı",RISK_ALERT:"Risk uyarısı",DLP_ALERT:"DLP uyarısı",INJECTION_ALERT:"Yönlendirme uyarısı",FIREWALL_BLOCK:"Güvenlik duvarı engeli",FIREWALL_RULE_SAVED:"Güvenlik duvarı kuralı kaydedildi",FIREWALL_RULE_DELETED:"Güvenlik duvarı kuralı silindi",FIREWALL_IMPORTED:"Güvenlik duvarı kuralları içe aktarıldı",TAINT_CLEARED:"Oturum işareti temizlendi",WAITING:"Onay bekliyor",READY:"Onaylandı",REJECTED:"Reddedildi",BLOCKED:"Engellendi",
   RUNNING:"Kaynak sorgulanıyor",PLANNING:"Değerlendiriliyor",SUCCESS:"Tamamlandı",CANCELLED:"İptal edildi",
   FAILED:"Hata",UNKNOWN:"Sonuç belirsiz",EXPIRED:"Süresi doldu",ALLOW:"İzin verildi",MONITOR:"İzleniyor",
   APPROVAL:"Onay gerekli",BLOCK:"Engellendi",DECIDED:"Karar kaydedildi",SOURCE_STARTED:"Kaynağa iletildi",
@@ -198,8 +198,9 @@ function history(){
     '<small>Sayfa '+(offset/30+1)+'</small>'+(state.jobs.length===30?button("more","Sonraki →"):"")+'</div>')
 }
 function audit(){
+  const exportLinks=["admin","auditor"].includes(state.user.role)?'<a href="/v1/audit/export?format=jsonl" download class="btnLink">SIEM JSONL</a><a href="/v1/audit/export?format=cef" download class="btnLink">SIEM CEF</a>':""
   return block("Denetim kaydı",table(["Zaman","Olay","Kişi","Referans"],state.audit.map(e=>[
-    fmt(e.created),esc(status[e.kind]||e.kind),person(e.actor),'<code>'+esc(e.ref.slice(0,10))+'</code>'])),"En yeni 40 olay")
+    fmt(e.created),esc(status[e.kind]||e.kind),person(e.actor),'<code>'+esc(e.ref.slice(0,10))+'</code>'])),"En yeni 40 olay",exportLinks)
 }
 function source(){
   return block("Veri kaynağı",'<p>Kurulum · '+esc(state.store)+'</p><p>Seçili bağlantı · '+esc(state.source)+'</p>'+
@@ -221,7 +222,7 @@ function health(){
     "Son başarılı sorgu tüm geçmişte aranır. Diğer ölçümler son 24 saati kapsar. Kaynak süresi son 1.000 ölçümden hesaplanır.")+
     block("Hata nedenleri",table(["Neden","Adet"],Object.entries(o.errors).map(([code,n])=>[esc(messages[code]||code),n])))
 }
-const pages = {firewall:["Güvenlik duvarı",firewallPanel],tools:["Araç yetkileri",toolPanel],metrics:["Analiz",()=>'<div id="liveActivity">'+metrics()+'</div>'],alerts:["Bildirimler",()=>'<div id="liveFeed">'+alertsPage()+'</div>'],reports:["Raporlar",reportsPage],health:["Sistem sağlığı",health],home:["Genel bakış",home],inbox:["Onay kutusu",()=>block("Açık talepler",jobs(state.pending))],
+const pages = {ml:["ML & Anomali",mlPanel],firewall:["Güvenlik duvarı",firewallPanel],tools:["Araç yetkileri",toolPanel],metrics:["Analiz",()=>'<div id="liveActivity">'+metrics()+'</div>'],alerts:["Bildirimler",()=>'<div id="liveFeed">'+alertsPage()+'</div>'],reports:["Raporlar",reportsPage],health:["Sistem sağlığı",health],home:["Genel bakış",home],inbox:["Onay kutusu",()=>block("Açık talepler",jobs(state.pending))],
   versions:["Sürüm geçmişi",versionPanel],quarantine:["Karantina",quarantinePanel],history:["İşlemler",history],team:["Kullanıcılar",team],agents:["Ajanlar",agents],assign:["Atamalar",assignments],
   policies:["Politikalar",policies],source:["Bağlantı",source],audit:["Denetim",audit]}
 const routes={admin:["home","firewall","history","team","agents","assign","policies","source","health","audit"],
@@ -229,7 +230,7 @@ const routes={admin:["home","firewall","history","team","agents","assign","polic
 const navGroups = [
   ["Operasyon",["home","inbox","tools","history"]],
   ["Güvenlik",["firewall","policies","versions","quarantine"]],
-  ["Gözlem",["metrics","alerts","reports"]],
+  ["Gözlem",["metrics","alerts","reports","ml"]],
   ["Yönetim",["agents","team","assign","source","health","audit"]]
 ]
 function render(){
@@ -237,7 +238,7 @@ function render(){
   const links=[...routes[role]]
   if(state.tools?.length||state.grants?.length)links.splice(1,0,"tools")
   if(state.source==="Kapalı"&&links.includes("assign"))links.splice(links.indexOf("assign"),1)
-  if(role!=="support")links.splice(2,0,"metrics","alerts","reports")
+  if(role!=="support")links.splice(2,0,"metrics","alerts","reports","ml")
   if(state.quarantine_enabled)links.splice(2,0,"quarantine")
   if(state.versions_enabled)links.splice(2,0,"versions")
   if(!links.includes(view))view=role==="reviewer"?"inbox":"home"
@@ -270,8 +271,10 @@ async function refresh(){
   }
   if(state.user.role!=="support"){
     if(!alertFeed||view==="alerts"){alertFeed=await api("insights/alerts");latestAlert=alertFeed.items[0]?.id||0}
+    if(view==="alerts"&&state.user.role==="admin")state.webhooks=await api("webhooks")
     if(view==="metrics")state.activity=await api("insights/activity?"+new URLSearchParams(Object.entries(activityFilter).filter(([,v])=>v)))
     if(view==="reports")state.reports=await api("insights/reports")
+    if(view==="ml")state.ml=await api("ml/status")
   }
   if(view==="health" && state.user.role==="admin")state.operations=await api("operations")
   if(view==="versions"&&state.versions_enabled)state.versions=await api("versions?offset="+offset+"&name="+encodeURIComponent(versionFilter))
@@ -348,6 +351,7 @@ let filters=""
 let draft=null, viewing=null
 async function act(action,id){
   if(action.startsWith("fw"))return firewallAction(action,id)
+  if(action.startsWith("ml")||action.startsWith("wh"))return opsAction(action,id)
   if(action.startsWith("version"))return versionAction(action,id)
   if(action.startsWith("quarantine"))return quarantineAction(action,id)
   if(action.startsWith("grant"))return toolAction(action,id)
@@ -408,6 +412,7 @@ async function act(action,id){
 async function submit(formEl){
   const data=Object.fromEntries(new FormData(formEl))
   if(formEl.id.startsWith("fw"))return firewallSubmit(formEl.id,data)
+  if(formEl.id==="mlSettingsForm"||formEl.id==="whCreateForm")return opsSubmit(formEl,data)
   if(formEl.id==="versionFilter"){versionFilter=data.name.trim();offset=0;return refresh()}
   if(formEl.id==="grantForm")return saveGrant(data)
   if(formEl.id==="writeForm")return submitWrite(formEl,data)
