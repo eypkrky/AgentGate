@@ -22,7 +22,7 @@ def expire(db, t):
         audit(db, "system", job.stage, job.id)
 
 
-def sweep(sessions, proposals=None, startup_registry=None):
+def sweep(sessions, proposals=None, startup_registry=None, app_state=None):
     with sessions() as db:
         config = lock(db)
         if startup_registry is not None:
@@ -31,6 +31,10 @@ def sweep(sessions, proposals=None, startup_registry=None):
 
             reconcile_restores(db, config, startup_registry)
             reconcile_versions(db, config, startup_registry)
+        if app_state is not None:
+            from .ml_ops import restore_model
+
+            restore_model(app_state, db)
         from .insights import generate_daily
 
         t = now()
@@ -49,7 +53,11 @@ def sweep(sessions, proposals=None, startup_registry=None):
 @asynccontextmanager
 async def lifespan(app):
     await asyncio.to_thread(
-        sweep, app.state.sessions, app.state.proposals, app.state.registry
+        sweep,
+        app.state.sessions,
+        app.state.proposals,
+        app.state.registry,
+        app.state,
     )
 
     async def reconcile():

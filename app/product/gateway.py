@@ -34,9 +34,8 @@ router = APIRouter(prefix="/v1")
 
 
 class UsageInput(Body):
-    tokens: int = Field(default=0, ge=0, le=10_000_000)
-    cost_usd: float = Field(default=0.0, ge=0.0, le=10_000.0)
-    source: Literal["reported", "verified"] = "reported"
+    tokens: int | None = Field(default=None, ge=0, le=10_000_000)
+    cost_usd: float | None = Field(default=None, ge=0.0, le=10_000.0)
 
 
 class Query(Body):
@@ -58,6 +57,36 @@ class Review(Body):
 
 class Label(Body):
     label: Literal["EXPECTED", "REVIEW", "CONFIRMED", "TECHNICAL", "UNSURE"]
+
+
+def _hash_payload(raw_json: str) -> str:
+    return hashlib.sha256(raw_json.encode()).hexdigest()
+
+
+def _compatible_signatures(data: Query) -> set[str]:
+    excluded = {"profile"} if data.profile == "default" else set()
+    if not data.arguments:
+        excluded.add("arguments")
+    canonical_excl = set(excluded)
+    if data.usage is None:
+        canonical_excl.add("usage")
+    sigs = {_hash_payload(data.model_dump_json(exclude=canonical_excl))}
+    # Legacy pre-usage signature when no usage is supplied.
+    if data.usage is None:
+        sigs.add(_hash_payload(data.model_dump_json(exclude=excluded | {"usage"})))
+    # Legacy 6881127 and 6f52686 usage signatures for seamless DB upgrades.
+    base_dict = data.model_dump(exclude=excluded)
+    if data.usage is not None:
+        tok = int(data.usage.tokens) if data.usage.tokens is not None else 0
+        cost = float(data.usage.cost_usd) if data.usage.cost_usd is not None else 0.0
+        legacy_6881 = {**base_dict, "usage": {"tokens": tok, "cost_usd": cost}}
+        legacy_6f52 = {
+            **base_dict,
+            "usage": {"tokens": tok, "cost_usd": cost, "source": "reported"},
+        }
+        for variant in (legacy_6881, legacy_6f52):
+            sigs.add(_hash_payload(json.dumps(variant, separators=(",", ":"))))
+    return sigs
 
 
 def tool_name(job):
@@ -442,14 +471,16 @@ def submit(
         or (actor.agent and actor.agent != data.agent)
     ):
         raise HTTPException(403, "Ajan kullanılamıyor.")
-    excluded = {"profile"} if data.profile == "default" else set()
-    if not data.arguments:
-        excluded.add("arguments")
-    signature = hashlib.sha256(
-        data.model_dump_json(exclude=excluded).encode()
-    ).hexdigest()
+    compatible = _compatible_signatures(data)
+    signature = _hash_payload(
+        data.model_dump_json(
+            exclude=({"profile"} if data.profile == "default" else set())
+            | ({"arguments"} if not data.arguments else set())
+            | ({"usage"} if data.usage is None else set())
+        )
+    )
     if previous:
-        if not can_view(actor, previous) or signature != previous.signature:
+        if not can_view(actor, previous) or previous.signature not in compatible:
             raise HTTPException(409, "Bu istek numarası farklı bir işte kullanıldı.")
         response.status_code = {
             "BLOCKED": 429 if previous.code == "RATE_LIMIT" else 403,
@@ -494,7 +525,7 @@ def submit(
             ensure_ascii=False,
         ).encode("utf-8")
     )
-    budget_ctrl, eff_tokens, eff_micro, usage_source = check_budget(
+    budget_ctrl, eff_tokens, eff_micro, token_source, cost_source = check_budget(
         db,
         agent.id,
         usage=data.usage,
@@ -572,12 +603,13 @@ def submit(
         risk["minimum"] = "APPROVAL" if action.review else action.tool.minimum.action
     risk["profile"] = data.profile if data.task else None
     risk["channel"] = "external" if actor.agent else ("model" if data.task else "form")
-    if eff_tokens > 0 or eff_micro > 0 or usage_source == "unknown":
+    if eff_tokens > 0 or eff_micro > 0 or cost_source == "unknown":
         risk["budget"] = {
             "tokens": eff_tokens,
+            "token_source": token_source,
             "cost_usd": micro_to_usd(eff_micro) or 0.0,
             "cost_micro_usd": eff_micro,
-            "source": usage_source,
+            "cost_source": cost_source,
         }
     risk["limits"] = {
         "monitor": policy.monitor_at,
@@ -606,7 +638,9 @@ def submit(
     )
     db.add(job)
     if decision != "BLOCK":
-        record_usage(db, agent.id, job.id, eff_tokens, eff_micro, usage_source)
+        record_usage(
+            db, agent.id, job.id, eff_tokens, eff_micro, token_source, cost_source
+        )
     audit(
         db,
         actor.user,

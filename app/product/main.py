@@ -33,7 +33,14 @@ from .store import Installation, connect
 from .tools import Registry, order_tool
 
 
-def create_app(sessions=None, source=None, plan=None, *, tools=()):
+def create_app(
+    sessions=None,
+    source=None,
+    plan=None,
+    *,
+    tools=(),
+    workspace_dir: str | Path | None = None,
+):
     sessions = sessions or connect()
     source = source or Orders.configured()
     origin = os.environ.get("AGENTGATE_ORIGIN", "http://127.0.0.1:8765")
@@ -56,14 +63,24 @@ def create_app(sessions=None, source=None, plan=None, *, tools=()):
             raise ValueError("Kurulum eksik veya kayıtlı mağaza farklı.")
     workspace_tools = tuple(tools)
     folder_name = None
+    bound_workspace: str | None = None
     if not workspace_tools:
-        workspace_dir = os.getenv("AGENTGATE_WORKSPACE_DIR", "").strip()
-        if workspace_dir:
+        raw_workspace = (
+            os.getenv("AGENTGATE_WORKSPACE_DIR", "").strip()
+            if workspace_dir is None
+            else str(workspace_dir).strip()
+        )
+        if raw_workspace:
             from .desktop import local_tools
 
-            directory = Path(workspace_dir).resolve()
+            directory = Path(raw_workspace).resolve()
             workspace_tools = local_tools(directory)
             folder_name = directory.name
+            bound_workspace = str(directory)
+    elif workspace_dir:
+        directory = Path(workspace_dir).resolve()
+        folder_name = directory.name
+        bound_workspace = str(directory)
     upstream_tools = load_configured_upstreams()
     app = FastAPI(
         title="AgentGate",
@@ -81,6 +98,7 @@ def create_app(sessions=None, source=None, plan=None, *, tools=()):
     app.state.planner = plan or planner.plan
     app.state.dummy = auth.hasher.hash(secrets.token_urlsafe(40))
     app.state.secure = secure
+    app.state.workspace_dir = bound_workspace
     if folder_name:
         app.state.folder_name = folder_name
     from .oidc import configure

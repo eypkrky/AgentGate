@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import os
 import re
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
-from urllib.parse import quote, urlsplit, urlunsplit
+from urllib.parse import parse_qs, quote, urlsplit, urlunsplit
 
 from fastapi import FastAPI
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from . import auth
+from .recovery import lifespan as app_lifespan
 from .store import ROOT, Installation, connect, migrate
 
 SLUG_RE = re.compile(r"^[a-z][a-z0-9-]{1,31}$")
@@ -48,17 +50,25 @@ def resolve_pg_url(pg_url: str | None = None) -> str | None:
 
 
 def safe_db_label(db_url: str) -> str:
-    """Redact credentials before printing any database target to logs or terminals."""
+    """Redact credentials and arbitrary query parameters before printing any DB target."""
     if not db_url:
         return ""
-    if db_url.startswith("sqlite"):
-        return db_url
     parsed = urlsplit(db_url)
+    if db_url.startswith("sqlite"):
+        return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", ""))
     host = parsed.hostname or ""
     if parsed.port:
         host = f"{host}:{parsed.port}"
     netloc = f"***@{host}" if (parsed.username or parsed.password) else host
-    return urlunsplit((parsed.scheme, netloc, parsed.path, parsed.query, ""))
+    schema_query = ""
+    if parsed.query:
+        opts = parse_qs(parsed.query).get("options", [])
+        for item in opts:
+            match = re.search(r"search_path=(tenant_[a-z0-9_]+)", item)
+            if match:
+                schema_query = f"schema={match.group(1)}"
+                break
+    return urlunsplit((parsed.scheme, netloc, parsed.path, schema_query, ""))
 
 
 def tenant_db_url(
@@ -182,16 +192,66 @@ def list_tenants(*, root: Path | None = None, pg_url: str | None = None) -> list
     return items
 
 
+def create_tenant_app(
+    info: dict, *, source=None, tools=(), plan=None
+) -> FastAPI:
+    """Create a tenant app explicitly pinned to its own workspace (never global env)."""
+    from .main import create_app
+    from .source import Orders
+
+    sessions = connect(info["db_url"])
+    tenant_source = source or Orders(info["store"], {})
+    workspace = info.get("workspace_dir") or ""
+    return create_app(
+        sessions, tenant_source, plan=plan, tools=tools, workspace_dir=workspace
+    )
+
+
+def _normalize_dir(path_str: str) -> str:
+    return os.path.normcase(os.path.realpath(path_str))
+
+
+def _dirs_overlap(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    try:
+        return os.path.commonpath([a, b]) in (a, b)
+    except ValueError:
+        return False
+
+
 def create_multi_tenant_app(tenant_apps: dict[str, FastAPI]) -> FastAPI:
+    seen_dirs: list[tuple[str, str]] = []
+    validated: list[tuple[str, FastAPI]] = []
+    for slug, app in tenant_apps.items():
+        clean = validate_slug(slug)
+        ws = getattr(app.state, "workspace_dir", None)
+        if ws:
+            norm = _normalize_dir(ws)
+            for other_slug, other_norm in seen_dirs:
+                if _dirs_overlap(norm, other_norm):
+                    raise ValueError(
+                        f"İki kiracı aynı çalışma dizinini paylaşamaz ({other_slug}, {clean})."
+                    )
+            seen_dirs.append((clean, norm))
+        validated.append((clean, app))
+
+    @asynccontextmanager
+    async def parent_lifespan(_parent: FastAPI):
+        async with AsyncExitStack() as stack:
+            for _slug, sub_app in validated:
+                await stack.enter_async_context(app_lifespan(sub_app))
+            yield
+
     parent = FastAPI(
         title="AgentGate Multi-Tenant",
         version="0.6.0-dev",
+        lifespan=parent_lifespan,
         docs_url=None,
         redoc_url=None,
     )
     mounted: list[str] = []
-    for slug, app in tenant_apps.items():
-        clean = validate_slug(slug)
+    for clean, app in validated:
         parent.mount(f"/t/{clean}", app)
         mounted.append(clean)
 
