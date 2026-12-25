@@ -277,6 +277,8 @@ class BudgetUsage(Base):
     cost_usd = Column(Float, nullable=False, default=0.0)
     cost_micro_usd = Column(BigInteger, nullable=False, default=0)
     usage_source = Column(String(16), nullable=False, default="unknown")
+    token_source = Column(String(16), nullable=False, default="none")
+    cost_source = Column(String(16), nullable=False, default="none")
     created = Column(Integer, nullable=False, default=now, index=True)
 
 

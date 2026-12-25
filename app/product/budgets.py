@@ -20,7 +20,9 @@ MICRO = Decimal("1000000")
 def usd_to_micro(value: float | int | Decimal | None) -> int | None:
     if value is None:
         return None
-    return int((Decimal(str(value)) * MICRO).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    return int(
+        (Decimal(str(value)) * MICRO).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    )
 
 
 def micro_to_usd(micro: int | None) -> float | None:
@@ -50,7 +52,7 @@ def usage_totals(db, agent_id: str, t: int | None = None) -> tuple[int, int, int
             func.coalesce(func.sum(BudgetUsage.tokens), 0),
             func.coalesce(func.sum(BudgetUsage.cost_micro_usd), 0),
             func.coalesce(
-                func.sum(case((BudgetUsage.usage_source == "unknown", 1), else_=0)), 0
+                func.sum(case((BudgetUsage.cost_source == "unknown", 1), else_=0)), 0
             ),
         )
         .filter(BudgetUsage.agent == agent_id, BudgetUsage.created >= instant - WINDOW)
@@ -64,34 +66,52 @@ def check_budget(
     agent_id: str,
     *,
     usage=None,
+    verified_usage: dict | None = None,
     payload_bytes: int = 0,
-) -> tuple[Control | None, int, int, str]:
-    budget = db.get(AgentBudget, agent_id)
-    if usage is not None:
-        eff_tokens = int(usage.tokens)
-        eff_micro = usd_to_micro(usage.cost_usd) or 0
-        source = "verified" if getattr(usage, "source", "reported") == "verified" else "reported"
-    else:
-        eff_tokens = (
-            max(1, payload_bytes // 4)
-            if (budget is not None and budget.max_tokens_day is not None)
-            else 0
-        )
-        eff_micro = 0
-        source = (
-            "unknown"
-            if (budget is not None and _budget_cap_micro(budget) is not None)
-            else "estimated"
-        )
-    if budget is None:
-        return None, eff_tokens, eff_micro, source
+) -> tuple[Control | None, int, int, str, str]:
+    """Evaluate token and cost dimensions independently.
 
-    cap_micro = _budget_cap_micro(budget)
+    Only server-provided `verified_usage` can mark entries as `verified`;
+    caller-supplied fields are always classified as `reported`.
+    """
+    budget = db.get(AgentBudget, agent_id)
+    cap_micro = _budget_cap_micro(budget) if budget is not None else None
+    has_token_cap = budget is not None and budget.max_tokens_day is not None
+
+    if verified_usage and verified_usage.get("tokens") is not None:
+        eff_tokens = int(verified_usage["tokens"])
+        token_source = "verified"
+    elif usage is not None and getattr(usage, "tokens", None) is not None:
+        eff_tokens = int(usage.tokens)
+        token_source = "reported"
+    elif has_token_cap:
+        eff_tokens = max(1, payload_bytes // 4)
+        token_source = "estimated"
+    else:
+        eff_tokens = 0
+        token_source = "none"
+
+    if verified_usage and verified_usage.get("cost_usd") is not None:
+        eff_micro = usd_to_micro(verified_usage["cost_usd"]) or 0
+        cost_source = "verified"
+    elif usage is not None and getattr(usage, "cost_usd", None) is not None:
+        eff_micro = usd_to_micro(usage.cost_usd) or 0
+        cost_source = "reported"
+    elif cap_micro is not None:
+        eff_micro = 0
+        cost_source = "unknown"
+    else:
+        eff_micro = 0
+        cost_source = "none"
+
+    if budget is None:
+        return None, eff_tokens, eff_micro, token_source, cost_source
+
     used_tokens, used_micro, _ = usage_totals(db, agent_id)
     next_tokens = used_tokens + eff_tokens
     next_micro = used_micro + eff_micro
 
-    if (budget.max_tokens_day is not None and next_tokens > budget.max_tokens_day) or (
+    if (has_token_cap and next_tokens > budget.max_tokens_day) or (
         cap_micro is not None and next_micro > cap_micro
     ):
         return (
@@ -104,13 +124,11 @@ def check_budget(
             ),
             eff_tokens,
             eff_micro,
-            source,
+            token_source,
+            cost_source,
         )
 
-    if (
-        budget.max_tokens_day is not None
-        and next_tokens * 100 >= budget.max_tokens_day * budget.warn_pct
-    ) or (
+    if (has_token_cap and next_tokens * 100 >= budget.max_tokens_day * budget.warn_pct) or (
         cap_micro is not None and next_micro * 100 >= cap_micro * budget.warn_pct
     ):
         return (
@@ -123,10 +141,11 @@ def check_budget(
             ),
             eff_tokens,
             eff_micro,
-            source,
+            token_source,
+            cost_source,
         )
 
-    if cap_micro is not None and source == "unknown":
+    if cap_micro is not None and cost_source == "unknown":
         return (
             Control(
                 "MONITOR",
@@ -137,16 +156,26 @@ def check_budget(
             ),
             eff_tokens,
             eff_micro,
-            source,
+            token_source,
+            cost_source,
         )
 
-    return None, eff_tokens, eff_micro, source
+    return None, eff_tokens, eff_micro, token_source, cost_source
 
 
 def record_usage(
-    db, agent_id: str, job_id: str, tokens: int, cost_micro_usd: int, usage_source: str
+    db,
+    agent_id: str,
+    job_id: str,
+    tokens: int,
+    cost_micro_usd: int,
+    token_source: str,
+    cost_source: str,
 ) -> None:
-    if tokens > 0 or cost_micro_usd > 0 or usage_source == "unknown":
+    if tokens > 0 or cost_micro_usd > 0 or cost_source == "unknown":
+        summary_source = (
+            cost_source if cost_source != "none" else token_source
+        )
         db.add(
             BudgetUsage(
                 agent=agent_id,
@@ -154,7 +183,9 @@ def record_usage(
                 tokens=int(tokens),
                 cost_usd=micro_to_usd(cost_micro_usd) or 0.0,
                 cost_micro_usd=int(cost_micro_usd),
-                usage_source=usage_source,
+                usage_source=summary_source,
+                token_source=token_source,
+                cost_source=cost_source,
                 created=now(),
             )
         )

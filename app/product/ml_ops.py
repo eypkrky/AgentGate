@@ -23,6 +23,22 @@ def sklearn_available() -> bool:
     return importlib.util.find_spec("sklearn") is not None
 
 
+def restore_model(app_state, db) -> bool:
+    """Warm-reload the IsolationForest model on startup when live monitoring is enabled."""
+    setting = _setting(db)
+    if setting is None or not setting.monitor_enabled or not sklearn_available():
+        return False
+    try:
+        rows = experiment.reviewed(db)
+        training, _ = experiment.partition(rows)
+        model = experiment.model_for(training)
+    except ValueError:
+        return False
+    app_state.ml_model = model
+    audit(db, "system", "ML_MODEL_RESTORED", "ml", train=len(training))
+    return True
+
+
 def _supervisor(actor=Depends(human)):
     if actor.role not in ("admin", "auditor", "reviewer"):
         raise HTTPException(403, "Denetim yetkisi gerekli.")
@@ -106,6 +122,13 @@ def status(
     setting = _setting(db)
     monitor_enabled = bool(setting.monitor_enabled) if setting else False
     model_loaded = getattr(request.app.state, "ml_model", None) is not None
+    live_active = monitor_enabled and model_loaded
+    startup_warning = ""
+    if monitor_enabled and not model_loaded:
+        startup_warning = (
+            "Canlı ML izleme açık ancak bellekte yüklü model yok. "
+            "En az 100 etiketli kayıtla eğitim yapılana kadar canlı skorlama pasif kalır."
+        )
     return {
         "ml_available": sklearn_available(),
         "labeled_total": labeled_total,
@@ -114,7 +137,8 @@ def status(
         "shadow_count": len(shadow_items),
         "top_shadow": shadow_items[:10],
         "monitor_enabled": monitor_enabled,
-        "live_scoring_active": monitor_enabled and model_loaded,
+        "live_scoring_active": live_active,
+        "startup_warning": startup_warning,
         "threshold": float(setting.threshold) if setting else 0.65,
         "model_loaded": model_loaded,
         "last_report": setting.last_report if setting else None,

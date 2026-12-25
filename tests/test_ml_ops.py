@@ -139,3 +139,51 @@ def test_ml_status_distinguishes_enabled_vs_loaded_and_zero_positive_calibration
     assert cal.status_code == 200, cal.text
     assert cal.json()["positives"] == 0
     assert cal.json()["recommended"] is None
+    assert status["startup_warning"]
+
+
+def test_ml_model_warm_reloads_on_lifespan_startup(env):
+    pytest.importorskip("sklearn")
+    from fastapi.testclient import TestClient
+
+    from app.product import experiment
+    from app.product.main import create_app
+    from app.product.source import Orders
+    from app.product.store import Job, now, uid
+
+    env.admin.post(
+        "/v1/ml/settings", json={"monitor_enabled": True, "threshold": 0.6}
+    )
+    # Seed 120 reviewed jobs across past sessions so startup reload can fit a real model.
+    from app.product.store import User
+
+    t = now() - 200
+    with env.sessions() as db:
+        owner_id = db.query(User.id).filter_by(role="support").first()[0]
+        for i, obs in enumerate(experiment.synthetic(120)):
+            db.add(
+                Job(
+                    id=uid(),
+                    user=owner_id,
+                    agent=env.agent,
+                    generation=1,
+                    session=obs.session,
+                    request_key=f"ml-seed-{i}",
+                    signature=f"sig-{i}",
+                    assignment=uid(),
+                    target="t",
+                    created=t + i,
+                    policy=1,
+                    decision="ALLOW",
+                    code="PERMITTED",
+                    stage="SUCCESS",
+                    features=obs.inputs,
+                    label=obs.label,
+                )
+            )
+        db.commit()
+
+    restarted = create_app(env.sessions, Orders(env.app.state.source.store, {}))
+    with TestClient(restarted) as tc:
+        assert restarted.state.ml_model is not None
+        assert tc.get("/health", headers={"Host": "127.0.0.1:8765"}).status_code == 200

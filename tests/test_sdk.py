@@ -107,7 +107,7 @@ def test_sdk_grants_read_block_approval_and_adapters(fw_env):
             client,
             assignment=read_gid,
             tool="files.read",
-            usage_provider=lambda: {"tokens": 5, "cost_usd": 0.001, "source": "verified"},
+            usage_provider=lambda: {"tokens": 5, "cost_usd": 0.001},
         )
         assert plain()["stage"] == "SUCCESS"
 
