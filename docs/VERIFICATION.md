@@ -10,9 +10,9 @@ Eski demo ve Kıyı Kahve / iyzico katmanları çekirdekten tamamen kaldırılm�
 
 | Kontrol | Sonuç | Denenen kapsam |
 |---|---|---|
-| Yerel Python paketi | 237 test geçti | Windows, Python 3.11, geçici SQLite veritabanları (`test_workspace`, `test_actions`, `test_file_actions`, `test_quarantine`, `test_versions`, `test_insights`, `test_identity_flow`, `test_desktop_mcp`, `test_experiment`, `test_security_hardening`, `test_firewall_policy`, `test_inspector_dlp_taint`, `test_mcp_proxy`, `test_rule_history`, `test_rule_bundles`, `test_isolated_agent`, `test_windows_box`, `test_external_agent`, `test_windows_external`, `test_semantic_guard`, `test_ml_ops`, `test_webhooks_and_siem`, `test_budgets_and_tenants`, `test_sdk`) |
+| Yerel Python paketi | 240 test geçti | Windows, Python 3.11, geçici SQLite veritabanları (`test_workspace`, `test_actions`, `test_file_actions`, `test_quarantine`, `test_versions`, `test_insights`, `test_identity_flow`, `test_desktop_mcp`, `test_experiment`, `test_security_hardening`, `test_firewall_policy`, `test_inspector_dlp_taint`, `test_mcp_proxy`, `test_rule_history`, `test_rule_bundles`, `test_isolated_agent`, `test_windows_box`, `test_external_agent`, `test_windows_external`, `test_semantic_guard`, `test_ml_ops`, `test_webhooks_and_siem`, `test_budgets_and_tenants`, `test_sdk`) |
 | Wheel paketleme ve dışarıdan çalıştırma | Başarılı | `agentgate-0.6.0-py3-none-any.whl` içinde `app/product/web/*` ve `migrations/*` doğrulandı; kaynak klasörü dışında `/health`, `/`, `/workspace.js`, `/style.css` ve `/mark.svg` HTTP 200 döndü |
-| PostgreSQL 16.2 (yerel geçici sunucu) | 165 test geçti | İki ayrı kiracı şeması ve CI `postgres` seçkisi (18 dosya; yalnızca SQLite dosya yedeğine özgü 1 test atlandı) |
+| PostgreSQL 16.2 (yerel geçici sunucu) | 167 test geçti | İki ayrı kiracı şeması ve CI `postgres` seçkisi (18 dosya; yalnızca SQLite dosya yedeğine özgü 1 test atlandı) |
 | 120 istekli pilot provası | 120 istek, 40 engel | Geçici CSV kaynağı (`checks/pilot.py`). `4 ALLOW`, `8 MONITOR`, `68 APPROVAL`, `40 BLOCK`. Yedekten dönüş doğrulandı (`restore_verified: true`), eski oturum reddedildi (`old_session_rejected: true`). |
 | JavaScript sözdizimi | 9 dosya geçti | `workspace.js`, `actions.js`, `versions.js`, `insights.js`, `firewall.js`, `worker.cjs`, `agent.js`, `boundary.cjs`, `file_agent.cjs` (`node --check`) |
 | Statik analiz ve bağımlılık | 0 hata | `ruff check --select F,E,W,B --ignore E501,B008,B905` ve `pip check` |
@@ -39,7 +39,7 @@ Eski demo ve Kıyı Kahve / iyzico katmanları çekirdekten tamamen kaldırılm�
 
 ### Zorunlu Windows yalıtımı
 
-Windows x64, Python 3.11 ve Node.js 26 ile [işletim sistemi testleri](../tests/test_windows_box.py) ve [ajan testleri](../tests/test_isolated_agent.py) birlikte çalıştırıldı. Bu 23 test, yukarıdaki 237 teste dahildir.
+Windows x64, Python 3.11 ve Node.js 26 ile [işletim sistemi testleri](../tests/test_windows_box.py) ve [ajan testleri](../tests/test_isolated_agent.py) birlikte çalıştırıldı. Bu 23 test, yukarıdaki 240 teste dahildir.
 
 - Doğrudan Node işlemleriyle sınandı. Süreç izinli dosyayı okudu. Çalışma dizinine yazamadı, dışarıdaki deneme dosyasını okuyamadı veya değiştiremedi ve yanında dosya oluşturamadı. Ajan anahtarı sürecin ortamına aktarılmadı.
 - Süreç, erişebildiği bir deneme programını başlatamadı. Açık bir yerel TCP portuna bağlanma girişimi de erişim reddiyle sonuçlandı.

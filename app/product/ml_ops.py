@@ -200,13 +200,18 @@ class MlSettingsInput(Body):
 
 @router.post("/settings")
 def update_settings(
-    data: MlSettingsInput, actor=Depends(admin), db=Depends(session)
+    data: MlSettingsInput,
+    request: Request,
+    actor=Depends(admin),
+    db=Depends(session),
 ):
     lock(db)
     setting = _ensure_setting(db)
     setting.monitor_enabled = data.monitor_enabled
     setting.threshold = round(float(data.threshold), 4)
     setting.updated = now()
+    if setting.monitor_enabled and getattr(request.app.state, "ml_model", None) is None:
+        restore_model(request.app.state, db)
     audit(
         db,
         actor.user,
@@ -216,9 +221,12 @@ def update_settings(
         threshold=setting.threshold,
     )
     db.commit()
+    model_loaded = getattr(request.app.state, "ml_model", None) is not None
     return {
         "monitor_enabled": setting.monitor_enabled,
         "threshold": setting.threshold,
+        "model_loaded": model_loaded,
+        "live_scoring_active": setting.monitor_enabled and model_loaded,
         "updated": setting.updated,
     }
 

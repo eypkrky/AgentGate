@@ -167,7 +167,7 @@ function team(){
 function owners(name){
   return select(name,state.users.filter(u=>u.role==="support"&&u.active).map(u=>option(u.id,u.name)).join(""))
 }
-const fmtUsd = v => { const n = Number(v); return n > 0 && n < 0.01 ? "$" + n.toFixed(6).replace(/0+$/, "") : "$" + n.toFixed(2) }
+const fmtUsd = v => { const n = Number(v); if (!Number.isFinite(n)) return "$0.00"; return Math.abs(n * 100 - Math.round(n * 100)) > 1e-9 ? "$" + n.toFixed(6).replace(/0+$/, "") : "$" + n.toFixed(2) }
 function formatBudget(b){
   if(state.user.role==="support"||!state.budgets)return '<small>—</small>'
   if(!b||(b.max_tokens_day==null&&b.max_usd_day==null))return '<small>Sınırsız</small>'

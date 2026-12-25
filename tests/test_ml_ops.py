@@ -187,3 +187,13 @@ def test_ml_model_warm_reloads_on_lifespan_startup(env):
     with TestClient(restarted) as tc:
         assert restarted.state.ml_model is not None
         assert tc.get("/health", headers={"Host": "127.0.0.1:8765"}).status_code == 200
+
+    # Enabling monitor_enabled on a live running app loads the model immediately without restart.
+    env.app.state.ml_model = None
+    env.admin.post("/v1/ml/settings", json={"monitor_enabled": False, "threshold": 0.6})
+    enabled = env.admin.post(
+        "/v1/ml/settings", json={"monitor_enabled": True, "threshold": 0.6}
+    )
+    assert enabled.status_code == 200, enabled.text
+    assert enabled.json()["model_loaded"] is True
+    assert enabled.json()["live_scoring_active"] is True

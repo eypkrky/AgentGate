@@ -63,20 +63,27 @@ def _hash_payload(raw_json: str) -> str:
     return hashlib.sha256(raw_json.encode()).hexdigest()
 
 
-def _compatible_signatures(data: Query) -> set[str]:
+def _canonical_signature(data: Query) -> str:
     excluded = {"profile"} if data.profile == "default" else set()
     if not data.arguments:
         excluded.add("arguments")
-    canonical_excl = set(excluded)
     if data.usage is None:
-        canonical_excl.add("usage")
-    sigs = {_hash_payload(data.model_dump_json(exclude=canonical_excl))}
-    # Legacy pre-usage signature when no usage is supplied.
-    if data.usage is None:
-        sigs.add(_hash_payload(data.model_dump_json(exclude=excluded | {"usage"})))
-    # Legacy 6881127 and 6f52686 usage signatures for seamless DB upgrades.
-    base_dict = data.model_dump(exclude=excluded)
+        excluded.add("usage")
+    return "v2:" + _hash_payload(data.model_dump_json(exclude=excluded))
+
+
+def _legacy_signatures(data: Query) -> set[str]:
+    excluded = {"profile"} if data.profile == "default" else set()
+    if not data.arguments:
+        excluded.add("arguments")
+    sigs = {
+        # Pre-budget signature (no usage field at all).
+        _hash_payload(data.model_dump_json(exclude=excluded | {"usage"})),
+        # 6881127 / 6f52686 signature when usage was omitted ("usage":null).
+        _hash_payload(data.model_dump_json(exclude=excluded)),
+    }
     if data.usage is not None:
+        base_dict = data.model_dump(exclude=excluded)
         tok = int(data.usage.tokens) if data.usage.tokens is not None else 0
         cost = float(data.usage.cost_usd) if data.usage.cost_usd is not None else 0.0
         legacy_6881 = {**base_dict, "usage": {"tokens": tok, "cost_usd": cost}}
@@ -85,6 +92,11 @@ def _compatible_signatures(data: Query) -> set[str]:
             "usage": {"tokens": tok, "cost_usd": cost, "source": "reported"},
         }
         for variant in (legacy_6881, legacy_6f52):
+            sigs.add(
+                _hash_payload(
+                    json.dumps(variant, ensure_ascii=False, separators=(",", ":"))
+                )
+            )
             sigs.add(_hash_payload(json.dumps(variant, separators=(",", ":"))))
     return sigs
 
@@ -471,16 +483,14 @@ def submit(
         or (actor.agent and actor.agent != data.agent)
     ):
         raise HTTPException(403, "Ajan kullanılamıyor.")
-    compatible = _compatible_signatures(data)
-    signature = _hash_payload(
-        data.model_dump_json(
-            exclude=({"profile"} if data.profile == "default" else set())
-            | ({"arguments"} if not data.arguments else set())
-            | ({"usage"} if data.usage is None else set())
-        )
-    )
+    signature = _canonical_signature(data)
     if previous:
-        if not can_view(actor, previous) or previous.signature not in compatible:
+        matched = (
+            previous.signature == signature
+            if previous.signature.startswith("v2:")
+            else previous.signature in _legacy_signatures(data)
+        )
+        if not can_view(actor, previous) or not matched:
             raise HTTPException(409, "Bu istek numarası farklı bir işte kullanıldı.")
         response.status_code = {
             "BLOCKED": 429 if previous.code == "RATE_LIMIT" else 403,

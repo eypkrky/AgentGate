@@ -174,49 +174,99 @@ def test_legacy_0014_budget_upgrade_does_not_inflate_unknown_count(tmp_path):
 
 def test_legacy_idempotency_signatures_replay_after_upgrade(fw_env):
     e = fw_env
-    gid = _grant(e, "files.read", "notlar.txt")
-    key = "legacy-idem-key-0001"
-    usage = {"tokens": 25, "cost_usd": 0.05}
+    read_gid = _grant(e, "files.read", "notlar.txt")
+    write_gid = _grant(e, "files.update", "notlar.txt")
 
-    def post_with_key(body_usage):
+    def post_req(key, tool, gid, *, usage=..., arguments=None):
+        payload = {"agent": e.agent, "assignment": gid, "tool": tool}
+        if arguments is not None:
+            payload["arguments"] = arguments
+        if usage is not ...:
+            payload["usage"] = usage
         return e.staff.post(
             "/v1/requests",
             headers={"Idempotency-Key": key},
-            json={
-                "agent": e.agent,
-                "assignment": gid,
-                "tool": "files.read",
-                "usage": body_usage,
-            },
+            json=payload,
         )
 
-    first = post_with_key(usage)
-    assert first.status_code == 200, first.text
-    job_id = first.json()["id"]
-
-    # Rewrite stored signature to 6881127 JSON format.
-    legacy_payload = {
-        "assignment": gid,
-        "agent": e.agent,
-        "tool": "files.read",
-        "task": None,
-        "usage": {"tokens": 25, "cost_usd": 0.05},
-    }
-    legacy_sig = hashlib.sha256(
-        json.dumps(legacy_payload, separators=(",", ":")).encode()
+    # 1. Legacy read with usage: null (6881127 / 6f52686 format)
+    k_null = "legacy-null-key-0001"
+    r_null = post_req(k_null, "files.read", read_gid)
+    assert r_null.status_code == 200, r_null.text
+    null_sig = hashlib.sha256(
+        json.dumps(
+            {
+                "assignment": read_gid,
+                "agent": e.agent,
+                "tool": "files.read",
+                "task": None,
+                "usage": None,
+            },
+            separators=(",", ":"),
+        ).encode()
     ).hexdigest()
     with e.sessions() as db:
-        job = db.get(Job, job_id)
-        job.signature = legacy_sig
+        db.get(Job, r_null.json()["id"]).signature = null_sig
         db.commit()
+    replay_null = post_req(k_null, "files.read", read_gid)
+    assert replay_null.status_code == 200 and replay_null.json()["replayed"] is True
 
-    replay = post_with_key(usage)
-    assert replay.status_code == 200, replay.text
-    assert replay.json()["replayed"] is True
+    # 2. Legacy Turkish write with usage (both 6881127 and 6f52686 formats)
+    k_tr = "legacy-tr-write-0001"
+    usage = {"tokens": 25, "cost_usd": 0.05}
+    r_tr = post_req(
+        k_tr,
+        "files.update",
+        write_gid,
+        usage=usage,
+        arguments={"text": "Türkçe dosya"},
+    )
+    assert r_tr.status_code == 202, r_tr.text
+    for legacy_usage in (
+        {"tokens": 25, "cost_usd": 0.05},
+        {"tokens": 25, "cost_usd": 0.05, "source": "reported"},
+    ):
+        legacy_payload = {
+            "assignment": write_gid,
+            "agent": e.agent,
+            "tool": "files.update",
+            "arguments": {"text": "Türkçe dosya"},
+            "task": None,
+            "usage": legacy_usage,
+        }
+        sig = hashlib.sha256(
+            json.dumps(legacy_payload, ensure_ascii=False, separators=(",", ":")).encode()
+        ).hexdigest()
+        with e.sessions() as db:
+            db.get(Job, r_tr.json()["id"]).signature = sig
+            db.commit()
+        replay = post_req(
+            k_tr,
+            "files.update",
+            write_gid,
+            usage=usage,
+            arguments={"text": "Türkçe dosya"},
+        )
+        assert replay.status_code == 202 and replay.json()["replayed"] is True
 
-    # Different usage amount MUST still be rejected with HTTP 409.
-    conflict = post_with_key({"tokens": 26, "cost_usd": 0.05})
+    # 3. Different usage amount MUST still be rejected with 409.
+    conflict = post_req(
+        k_tr,
+        "files.update",
+        write_gid,
+        usage={"tokens": 26, "cost_usd": 0.05},
+        arguments={"text": "Türkçe dosya"},
+    )
     assert conflict.status_code == 409
+
+    # 4. New v2 signatures distinguish explicit cost_usd=0.0 vs omitted cost_usd in BOTH orders.
+    k_zero = "v2-explicit-zero-001"
+    assert post_req(k_zero, "files.read", read_gid, usage={"tokens": 5, "cost_usd": 0.0}).status_code == 200
+    assert post_req(k_zero, "files.read", read_gid, usage={"tokens": 5}).status_code == 409
+
+    k_omit = "v2-omitted-cost-0001"
+    assert post_req(k_omit, "files.read", read_gid, usage={"tokens": 5}).status_code == 200
+    assert post_req(k_omit, "files.read", read_gid, usage={"tokens": 5, "cost_usd": 0.0}).status_code == 409
 
 
 def test_ml_calibrate_endpoint(env):
@@ -324,6 +374,106 @@ def test_pg_tenant_helpers_mask_userinfo_and_query_secrets(monkeypatch):
             ("tenant_alpha",),
             ("tenant_beta",),
         ]
+        fake_conn.execute.return_value.fetchone.side_effect = [
+            ("store_alpha",),
+            ("store_beta",),
+        ]
         found = list_tenants()
         assert [t["slug"] for t in found] == ["alpha", "beta"]
+        assert [t["store"] for t in found] == ["store_alpha", "store_beta"]
         assert all("QueryLeak" not in t["display_target"] for t in found)
+
+
+def test_isolated_multi_tenant_ui_cookies_and_size_limits(tmp_path):
+    t1 = provision_tenant(
+        "ui-alpha", store="alpha_store", admin_name="alphaadmin", password=PASS, root=tmp_path
+    )
+    t2 = provision_tenant(
+        "ui-beta", store="beta_store", admin_name="betaadmin", password=PASS, root=tmp_path
+    )
+    parent = create_multi_tenant_app(
+        {"ui-alpha": create_tenant_app(t1), "ui-beta": create_tenant_app(t2)}
+    )
+    client = TestClient(parent)
+    headers = {
+        "Host": "127.0.0.1:8765",
+        "Origin": "http://127.0.0.1:8765",
+        "X-AgentGate": "1",
+    }
+    html = client.get("/t/ui-alpha/", headers=headers)
+    assert html.status_code == 200
+    assert 'href="./style.css"' in html.text
+    for asset in ("mark.svg", "style.css", "insights.js", "firewall.js", "actions.js", "versions.js", "workspace.js"):
+        assert client.get(f"/t/ui-alpha/{asset}", headers=headers).status_code == 200
+
+    auth.attempts.clear()
+    ok_a = client.post("/t/ui-alpha/v1/login", json={"name": "alphaadmin", "password": PASS}, headers=headers)
+    ok_b = client.post("/t/ui-beta/v1/login", json={"name": "betaadmin", "password": PASS}, headers=headers)
+    assert ok_a.status_code == 200 and ok_b.status_code == 200
+    assert client.post("/t/ui-beta/v1/login", json={"name": "alphaadmin", "password": PASS}, headers=headers).status_code == 401
+    assert client.post("/t/ui-beta/v1/logout", json={}, headers=headers).status_code == 200
+    assert client.get("/t/ui-beta/v1/state", headers=headers).status_code == 401
+    assert client.get("/t/ui-alpha/v1/state", headers=headers).status_code == 200
+
+    eval_res = client.post(
+        "/t/ui-alpha/v1/firewall/evaluate",
+        json={"tool": "files.read", "resource": "note.txt", "sample_text": "x" * 12000},
+        headers=headers,
+    )
+    assert eval_res.status_code == 200, eval_res.text
+
+
+def test_custom_local_tools_workspace_collision_and_nesting_rejected(tmp_path):
+    from app.product.desktop import local_tools
+
+    t1 = provision_tenant(
+        "tool-a", store="store_a", admin_name="admina", password=PASS, root=tmp_path
+    )
+    t2 = provision_tenant(
+        "tool-b", store="store_b", admin_name="adminb", password=PASS, root=tmp_path
+    )
+    same_dir = tmp_path / "shared_custom"
+    child_dir = same_dir / "nested"
+    dir_a = tmp_path / "dir_a"
+    dir_b = tmp_path / "dir_b"
+
+    # Identical custom local_tools directory MUST be rejected.
+    app_a = create_tenant_app(t1, tools=local_tools(same_dir))
+    app_b = create_tenant_app(t2, tools=local_tools(same_dir))
+    with pytest.raises(ValueError, match="çalışma dizinini"):
+        create_multi_tenant_app({"tool-a": app_a, "tool-b": app_b})
+
+    # Nested custom local_tools directories MUST be rejected.
+    app_parent = create_tenant_app(t1, tools=local_tools(same_dir))
+    app_child = create_tenant_app(t2, tools=local_tools(child_dir))
+    with pytest.raises(ValueError, match="çalışma dizinini"):
+        create_multi_tenant_app({"tool-a": app_parent, "tool-b": app_child})
+
+    # Distinct custom directories succeed and stay isolated.
+    distinct = create_multi_tenant_app(
+        {
+            "tool-a": create_tenant_app(t1, tools=local_tools(dir_a)),
+            "tool-b": create_tenant_app(t2, tools=local_tools(dir_b)),
+        }
+    )
+    assert TestClient(distinct).get("/health").json() == {"tenants": ["tool-a", "tool-b"]}
+
+
+def test_reopen_tenants_from_list_tenants_preserves_store_and_workspace(tmp_path):
+    # Do NOT retain dicts returned by provision_tenant.
+    provision_tenant(
+        "reopen-a", store="store_alpha_saved", admin_name="admina", password=PASS, root=tmp_path
+    )
+    provision_tenant(
+        "reopen-b", store="store_beta_saved", admin_name="adminb", password=PASS, root=tmp_path
+    )
+    discovered = list_tenants(root=tmp_path)
+    assert [(item["slug"], item["store"]) for item in discovered] == [
+        ("reopen-a", "store_alpha_saved"),
+        ("reopen-b", "store_beta_saved"),
+    ]
+    apps = {item["slug"]: create_tenant_app(item) for item in discovered}
+    assert apps["reopen-a"].state.source.store == "store_alpha_saved"
+    assert apps["reopen-b"].state.source.store == "store_beta_saved"
+    assert apps["reopen-a"].state.workspace_dir != apps["reopen-b"].state.workspace_dir
+    assert TestClient(create_multi_tenant_app(apps)).get("/health").status_code == 200

@@ -105,7 +105,7 @@ PostgreSQL veya Docker kurulumlarında yerel dosya araçlarını açmak için `A
 
 | Komut | Ne yapar? |
 |---|---|
-| `.\AgentGate-Kontrol.bat` | Otomatik test paketini çalıştırır. Yalıtım bağımlılıkları kurulu Windows ortamında 237 test geçti. |
+| `.\AgentGate-Kontrol.bat` | Otomatik test paketini çalıştırır. Yalıtım bağımlılıkları kurulu Windows ortamında 240 test geçti. |
 | `.\Harici-Ajan.bat --check` | Bağımsız Node.js programının okuma ve vazgeçme kararlarını doğrular. Derlenmiş C# örneği için `--check-exe` kullanın. |
 | `.\Yalitilmis-Ajan.bat --check` | Anahtar ve model gerekmeden Windows yalıtımını ve QuickJS kararını sınar. |
 | `.\.venv\Scripts\python.exe -B -m checks.agent_live --isolated` | Geçici dosyaya doğrudan erişimin engellendiğini, ardından Gemma ve MCP üzerinden okuma ve ayrı hesap onayıyla güncelleme yapılabildiğini sınar. |
