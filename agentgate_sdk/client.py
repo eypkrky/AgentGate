@@ -47,6 +47,14 @@ def _validate_base_url(url: str) -> str:
     return raw
 
 
+def _json_or_empty(resp: httpx.Response) -> dict:
+    if resp.headers.get("content-type", "").startswith("application/json"):
+        data = resp.json()
+        if isinstance(data, dict):
+            return data
+    return {}
+
+
 class AgentGateClient:
     """Thin delegated client; credentials remain scoped to a single agent grant set."""
 
@@ -94,6 +102,79 @@ class AgentGateClient:
             raise AgentGateError(f"HTTP {resp.status_code}: {resp.text}")
         return list(resp.json().get("grants", []))
 
+    def get_request(self, request_id: str) -> dict:
+        resp = self._client.get(f"/v1/requests/{request_id}")
+        data = _json_or_empty(resp)
+        if resp.status_code >= 400 and not data.get("stage"):
+            raise AgentGateError(
+                f"HTTP {resp.status_code}: {data.get('detail', resp.text)}"
+            )
+        return data
+
+    def execute_approved(self, request_id: str) -> dict:
+        resp = self._client.post(f"/v1/requests/{request_id}/execute", json={})
+        data = _json_or_empty(resp)
+        stage = data.get("stage")
+        if stage == "SUCCESS":
+            return data
+        if resp.status_code in (403, 409) or stage in (
+            "BLOCKED",
+            "REJECTED",
+            "CANCELLED",
+            "EXPIRED",
+        ):
+            raise FirewallBlocked(
+                data.get("code", stage or "EXECUTE_BLOCKED"),
+                data.get("detail") or stage or "",
+            )
+        raise AgentGateError(
+            f"{stage or f'HTTP {resp.status_code}'}: {data.get('code') or data.get('detail') or resp.text}"
+        )
+
+    def _resolve_stage(
+        self,
+        data: dict,
+        *,
+        wait_for_approval: bool,
+        poll_interval: float,
+        poll_timeout: float,
+    ) -> dict:
+        stage = data.get("stage")
+        req_id = data.get("id", "")
+        if stage == "WAITING":
+            if not wait_for_approval:
+                raise ApprovalPending(req_id, data.get("code", "WAITING"))
+            deadline = time.monotonic() + poll_timeout
+            while stage == "WAITING" and time.monotonic() < deadline:
+                time.sleep(poll_interval)
+                data = self.get_request(req_id)
+                stage = data.get("stage")
+            if stage == "WAITING":
+                raise ApprovalPending(req_id, "Approval timed out")
+        if stage == "READY":
+            return self.execute_approved(req_id)
+        if stage in ("REJECTED", "CANCELLED", "EXPIRED", "BLOCKED"):
+            raise FirewallBlocked(data.get("code", stage), stage)
+        if stage in ("UNKNOWN", "FAILED"):
+            raise AgentGateError(f"{stage}: {data.get('code', '')}")
+        return data
+
+    def resume_request(
+        self,
+        request_id: str,
+        *,
+        wait_for_approval: bool = True,
+        poll_interval: float = 1.0,
+        poll_timeout: float = 60.0,
+    ) -> dict:
+        data = self.get_request(request_id)
+        return self._resolve_stage(
+            data,
+            wait_for_approval=wait_for_approval,
+            poll_interval=poll_interval,
+            poll_timeout=poll_timeout,
+        )
+
     def request(
         self,
         assignment: str,
@@ -119,30 +200,19 @@ class AgentGateClient:
             json=body,
             headers={"Idempotency-Key": idempotency_key or secrets.token_hex(16)},
         )
-        data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
+        data = _json_or_empty(resp)
         if resp.status_code == 403 or data.get("decision") == "BLOCK":
             raise FirewallBlocked(
                 data.get("code", "BLOCKED"),
                 data.get("detail") or data.get("stage") or "",
             )
         if resp.status_code >= 400 and not data.get("stage"):
-            raise AgentGateError(f"HTTP {resp.status_code}: {data.get('detail', resp.text)}")
-        if data.get("stage") == "WAITING":
-            req_id = data["id"]
-            if not wait_for_approval:
-                raise ApprovalPending(req_id, data.get("code", "WAITING"))
-            deadline = time.monotonic() + poll_timeout
-            while data.get("stage") == "WAITING" and time.monotonic() < deadline:
-                time.sleep(poll_interval)
-                poll = self._client.get(f"/v1/requests/{req_id}")
-                if poll.status_code >= 400:
-                    raise AgentGateError(f"HTTP {poll.status_code}: {poll.text}")
-                data = poll.json()
-            if data.get("stage") == "READY":
-                exec_resp = self._client.post(f"/v1/requests/{req_id}/execute", json={})
-                data = exec_resp.json()
-                if exec_resp.status_code >= 400 and data.get("stage") != "SUCCESS":
-                    raise FirewallBlocked(data.get("code", "EXECUTE_FAILED"), data.get("detail", ""))
-            elif data.get("stage") == "WAITING":
-                raise ApprovalPending(req_id, "Approval timed out")
-        return data
+            raise AgentGateError(
+                f"HTTP {resp.status_code}: {data.get('detail', resp.text)}"
+            )
+        return self._resolve_stage(
+            data,
+            wait_for_approval=wait_for_approval,
+            poll_interval=poll_interval,
+            poll_timeout=poll_timeout,
+        )

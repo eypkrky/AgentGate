@@ -7,6 +7,7 @@ from pathlib import Path
 
 from sqlalchemy import (
     JSON,
+    BigInteger,
     Boolean,
     Column,
     Float,
@@ -262,6 +263,7 @@ class AgentBudget(Base):
     agent = Column(ForeignKey("workers.id"), primary_key=True)
     max_tokens_day = Column(Integer)
     max_usd_day = Column(Float)
+    max_micro_usd_day = Column(BigInteger)
     warn_pct = Column(Integer, nullable=False, default=80)
     updated = Column(Integer, nullable=False, default=now)
 
@@ -273,6 +275,8 @@ class BudgetUsage(Base):
     job_id = Column(String(32), nullable=False, index=True)
     tokens = Column(Integer, nullable=False, default=0)
     cost_usd = Column(Float, nullable=False, default=0.0)
+    cost_micro_usd = Column(BigInteger, nullable=False, default=0)
+    usage_source = Column(String(16), nullable=False, default="unknown")
     created = Column(Integer, nullable=False, default=now, index=True)
 
 

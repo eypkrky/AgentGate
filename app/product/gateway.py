@@ -11,7 +11,7 @@ from pydantic import Field
 
 from .auth import Body, human, identify, session
 from .behavior import control, measure
-from .budgets import check_budget, record_usage
+from .budgets import check_budget, micro_to_usd, record_usage
 from .decisions import escalate
 from .firewall import inspect_request
 from .ml_ops import live_scorer
@@ -36,6 +36,7 @@ router = APIRouter(prefix="/v1")
 class UsageInput(Body):
     tokens: int = Field(default=0, ge=0, le=10_000_000)
     cost_usd: float = Field(default=0.0, ge=0.0, le=10_000.0)
+    source: Literal["reported", "verified"] = "reported"
 
 
 class Query(Body):
@@ -493,11 +494,10 @@ def submit(
             ensure_ascii=False,
         ).encode("utf-8")
     )
-    budget_ctrl, eff_tokens, eff_usd = check_budget(
+    budget_ctrl, eff_tokens, eff_micro, usage_source = check_budget(
         db,
         agent.id,
-        tokens=data.usage.tokens if data.usage else 0,
-        cost_usd=data.usage.cost_usd if data.usage else 0.0,
+        usage=data.usage,
         payload_bytes=payload_size,
     )
     if budget_ctrl is not None:
@@ -572,8 +572,13 @@ def submit(
         risk["minimum"] = "APPROVAL" if action.review else action.tool.minimum.action
     risk["profile"] = data.profile if data.task else None
     risk["channel"] = "external" if actor.agent else ("model" if data.task else "form")
-    if eff_tokens > 0 or eff_usd > 0.0:
-        risk["budget"] = {"tokens": eff_tokens, "cost_usd": round(eff_usd, 6)}
+    if eff_tokens > 0 or eff_micro > 0 or usage_source == "unknown":
+        risk["budget"] = {
+            "tokens": eff_tokens,
+            "cost_usd": micro_to_usd(eff_micro) or 0.0,
+            "cost_micro_usd": eff_micro,
+            "source": usage_source,
+        }
     risk["limits"] = {
         "monitor": policy.monitor_at,
         "review": policy.review_at,
@@ -601,7 +606,7 @@ def submit(
     )
     db.add(job)
     if decision != "BLOCK":
-        record_usage(db, agent.id, job.id, eff_tokens, eff_usd)
+        record_usage(db, agent.id, job.id, eff_tokens, eff_micro, usage_source)
     audit(
         db,
         actor.user,

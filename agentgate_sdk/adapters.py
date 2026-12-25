@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -14,6 +15,8 @@ def wrap_tool(
     assignment: str,
     tool: str,
     arg_name: str | None = None,
+    usage: dict | None = None,
+    usage_provider: Callable[[], dict | None] | None = None,
     wait_for_approval: bool = False,
 ):
     """Return a plain callable that routes every call through AgentGate."""
@@ -26,10 +29,12 @@ def wrap_tool(
             args[arg_name] = value
         if kwargs:
             args.update(kwargs)
+        eff_usage = usage_provider() if usage_provider is not None else usage
         return client.request(
             assignment,
             tool,
             args,
+            usage=eff_usage,
             wait_for_approval=wait_for_approval,
         )
 
@@ -44,6 +49,8 @@ def as_openai_tool(
     name: str,
     description: str,
     parameters: dict | None = None,
+    usage: dict | None = None,
+    usage_provider: Callable[[], dict | None] | None = None,
     wait_for_approval: bool = False,
 ) -> dict:
     """Return an OpenAI/Gemini-style function schema paired with a guarded callable."""
@@ -61,6 +68,8 @@ def as_openai_tool(
             client,
             assignment=assignment,
             tool=tool,
+            usage=usage,
+            usage_provider=usage_provider,
             wait_for_approval=wait_for_approval,
         ),
     }
@@ -89,6 +98,8 @@ def as_langchain_tool(
     name: str,
     description: str,
     arg_name: str | None = None,
+    usage: dict | None = None,
+    usage_provider: Callable[[], dict | None] | None = None,
     wait_for_approval: bool = False,
 ):
     fn = wrap_tool(
@@ -96,6 +107,8 @@ def as_langchain_tool(
         assignment=assignment,
         tool=tool,
         arg_name=arg_name,
+        usage=usage,
+        usage_provider=usage_provider,
         wait_for_approval=wait_for_approval,
     )
     try:
@@ -128,12 +141,16 @@ def as_crewai_tool(
     tool: str,
     name: str,
     description: str,
+    usage: dict | None = None,
+    usage_provider: Callable[[], dict | None] | None = None,
     wait_for_approval: bool = False,
 ) -> AgentGateCrewTool:
     fn = wrap_tool(
         client,
         assignment=assignment,
         tool=tool,
+        usage=usage,
+        usage_provider=usage_provider,
         wait_for_approval=wait_for_approval,
     )
     return AgentGateCrewTool(name=name, description=description, _fn=fn)
