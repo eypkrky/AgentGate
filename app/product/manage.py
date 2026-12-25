@@ -94,7 +94,7 @@ def main():
                 print("Henüz izole kiracı yok.")
                 return
             for item in items:
-                print(f"{item['slug']} -> {item['db_url']}")
+                print(f"{item['slug']} -> {item['display_target']}")
             return
         slug = args.tenant or input("Kiracı kimliği (ör. acme) > ").strip()
         admin_name = args.admin_name or input("Yönetici kullanıcı adı > ").strip()
@@ -105,7 +105,7 @@ def main():
         info = provision_tenant(
             slug, store=args.store, admin_name=admin_name, password=password
         )
-        print("Kiracı hazır.", info["slug"], "->", info["db_url"])
+        print("Kiracı hazır.", info["slug"], "->", info["display_target"])
         return
     if args.operation == "local" and port_occupied():
         import httpx

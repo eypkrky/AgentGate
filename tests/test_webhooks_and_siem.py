@@ -158,3 +158,104 @@ def test_db_backed_login_limiter_shares_state_across_instances(env):
     # Unrelated valid admin login still works.
     ok = env.browser().post("/v1/login", json={"name": "manager", "password": PASS})
     assert ok.status_code == 200
+
+
+def test_webhook_rejects_302_and_rechecks_policy_on_delivery(env, monkeypatch):
+    monkeypatch.setenv("AGENTGATE_ALLOW_LOCAL_WEBHOOKS", "1")
+
+    class RedirectHandler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            if length:
+                self.rfile.read(length)
+            self.send_response(302)
+            self.send_header("Location", "http://127.0.0.1:1/never")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, _fmt, *_args):
+            return
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), RedirectHandler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        created = env.admin.post(
+            "/v1/webhooks",
+            json={
+                "name": "Redirect Hook",
+                "url": f"http://127.0.0.1:{port}/redir",
+                "events": ["FIREWALL_BLOCK"],
+                "enabled": True,
+            },
+        )
+        assert created.status_code == 200, created.text
+        wid = created.json()["id"]
+
+        ping = env.admin.post(f"/v1/webhooks/{wid}/test", json={})
+        assert ping.status_code == 200
+        assert ping.json()["ok"] is False
+        assert ping.json()["status"] == 302
+        assert "302" in (ping.json()["error"] or "")
+
+        # Disabling local webhooks after creation must block delivery-time dispatch.
+        monkeypatch.delenv("AGENTGATE_ALLOW_LOCAL_WEBHOOKS", raising=False)
+        from sqlalchemy.orm import sessionmaker
+
+        from app.product.store import Webhook
+        from app.product.webhooks import _deliver_one
+
+        factory = sessionmaker(bind=env.sessions.kw["bind"], expire_on_commit=False)
+        status_code, err = _deliver_one(
+            factory,
+            wid,
+            f"http://127.0.0.1:{port}/redir",
+            None,
+            {"event": "FIREWALL_BLOCK"},
+        )
+        assert status_code is None
+        assert err == "Hedef politikası reddetti."
+        with env.sessions() as db:
+            hook = db.get(Webhook, wid)
+            assert hook.last_error == "Hedef politikası reddetti."
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_siem_export_cursor_pagination_5001_events(env):
+    from app.product.store import Event
+
+    t = int(time.time())
+    with env.sessions() as db:
+        existing_count = db.query(Event).count()
+        needed = 5001 - existing_count
+        db.bulk_save_objects(
+            [
+                Event(actor="system", kind="DECIDED", ref=f"r-{i}", created=t, detail={"code": "OK"})
+                for i in range(needed)
+            ]
+        )
+        db.commit()
+
+    collected: list[int] = []
+    before_id = None
+    pages = 0
+    while True:
+        url = "/v1/audit/export?format=jsonl&limit=5000"
+        if before_id is not None:
+            url += f"&before_id={before_id}"
+        res = env.admin.get(url)
+        assert res.status_code == 200
+        rows = [json.loads(line) for line in res.text.strip().splitlines() if line.strip()]
+        collected.extend(r["id"] for r in rows)
+        pages += 1
+        next_cursor = res.headers.get("X-Next-Cursor")
+        if not next_cursor:
+            break
+        before_id = int(next_cursor)
+
+    assert pages == 2
+    assert len(collected) == 5001
+    assert len(set(collected)) == 5001

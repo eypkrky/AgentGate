@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit, urlunsplit
 
 from fastapi import FastAPI
 from sqlalchemy import create_engine
@@ -35,12 +35,38 @@ def _schema_name(slug: str) -> str:
     return "tenant_" + validate_slug(slug).replace("-", "_")
 
 
+def resolve_pg_url(pg_url: str | None = None) -> str | None:
+    for candidate in (
+        pg_url,
+        os.getenv("AGENTGATE_POSTGRES_URL"),
+        os.getenv("AGENTGATE_DB"),
+    ):
+        value = (candidate or "").strip()
+        if value.startswith("postgresql"):
+            return value
+    return None
+
+
+def safe_db_label(db_url: str) -> str:
+    """Redact credentials before printing any database target to logs or terminals."""
+    if not db_url:
+        return ""
+    if db_url.startswith("sqlite"):
+        return db_url
+    parsed = urlsplit(db_url)
+    host = parsed.hostname or ""
+    if parsed.port:
+        host = f"{host}:{parsed.port}"
+    netloc = f"***@{host}" if (parsed.username or parsed.password) else host
+    return urlunsplit((parsed.scheme, netloc, parsed.path, parsed.query, ""))
+
+
 def tenant_db_url(
     slug: str, *, base_url: str | None = None, root: Path | None = None
 ) -> str:
     clean = validate_slug(slug)
-    pg = base_url or os.getenv("AGENTGATE_POSTGRES_URL", "").strip()
-    if pg and pg.startswith("postgresql"):
+    pg = resolve_pg_url(base_url)
+    if pg:
         sep = "&" if "?" in pg else "?"
         return f"{pg}{sep}options={quote(f'-csearch_path={_schema_name(clean)}', safe='')}"
     directory = _tenants_root(root) / clean
@@ -57,19 +83,20 @@ def provision_tenant(
     pg_url: str | None = None,
 ) -> dict:
     clean = validate_slug(slug)
-    if pg_url and pg_url.startswith("postgresql"):
+    pg = resolve_pg_url(pg_url)
+    if pg:
         import psycopg
         from psycopg import sql
 
         schema = _schema_name(clean)
-        raw_pg = pg_url.replace("postgresql+psycopg://", "postgresql://", 1)
+        raw_pg = pg.replace("postgresql+psycopg://", "postgresql://", 1)
         with psycopg.connect(raw_pg, autocommit=True) as conn:
             conn.execute(
                 sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(schema))
             )
-        db_url = tenant_db_url(clean, base_url=pg_url)
+        db_url = tenant_db_url(clean, base_url=pg)
         engine = create_engine(
-            pg_url,
+            pg,
             connect_args={"options": f"-csearch_path={schema}"},
             hide_parameters=True,
             pool_pre_ping=True,
@@ -95,11 +122,41 @@ def provision_tenant(
         "slug": clean,
         "store": store,
         "db_url": db_url,
+        "display_target": safe_db_label(db_url),
         "workspace_dir": str(workspace_dir) if workspace_dir else None,
     }
 
 
-def list_tenants(*, root: Path | None = None) -> list[dict]:
+def list_tenants(*, root: Path | None = None, pg_url: str | None = None) -> list[dict]:
+    pg = resolve_pg_url(pg_url)
+    if pg:
+        import psycopg
+
+        raw_pg = pg.replace("postgresql+psycopg://", "postgresql://", 1)
+        with psycopg.connect(raw_pg) as conn:
+            rows = conn.execute(
+                "SELECT schema_name FROM information_schema.schemata "
+                "WHERE schema_name LIKE 'tenant_%' ORDER BY schema_name"
+            ).fetchall()
+        items = []
+        for (schema_name,) in rows:
+            slug = schema_name[len("tenant_") :].replace("_", "-")
+            try:
+                clean = validate_slug(slug)
+            except ValueError:
+                continue
+            url = tenant_db_url(clean, base_url=pg)
+            items.append(
+                {
+                    "slug": clean,
+                    "schema": schema_name,
+                    "db_url": url,
+                    "display_target": safe_db_label(url),
+                    "workspace_dir": None,
+                }
+            )
+        return items
+
     base = _tenants_root(root)
     if not base.is_dir():
         return []
@@ -113,10 +170,12 @@ def list_tenants(*, root: Path | None = None) -> list[dict]:
             continue
         db_file = entry / "workspace.db"
         if db_file.is_file():
+            url = "sqlite:///" + db_file.as_posix()
             items.append(
                 {
                     "slug": clean,
-                    "db_url": "sqlite:///" + db_file.as_posix(),
+                    "db_url": url,
+                    "display_target": safe_db_label(url),
                     "workspace_dir": str(entry / "workspace.db.files"),
                 }
             )
@@ -124,7 +183,12 @@ def list_tenants(*, root: Path | None = None) -> list[dict]:
 
 
 def create_multi_tenant_app(tenant_apps: dict[str, FastAPI]) -> FastAPI:
-    parent = FastAPI(title="AgentGate Multi-Tenant", version="0.6.0-dev", docs_url=None, redoc_url=None)
+    parent = FastAPI(
+        title="AgentGate Multi-Tenant",
+        version="0.6.0-dev",
+        docs_url=None,
+        redoc_url=None,
+    )
     mounted: list[str] = []
     for slug, app in tenant_apps.items():
         clean = validate_slug(slug)

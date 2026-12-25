@@ -100,3 +100,42 @@ def test_ml_settings_and_live_monitor_escalation(env):
         db.commit()
         disabled = live_scorer(fake_app, db, _base_features())
         assert disabled["intervention"] == "ALLOW"
+
+
+def test_ml_status_distinguishes_enabled_vs_loaded_and_zero_positive_calibration(env):
+    env.admin.post(
+        "/v1/ml/settings", json={"monitor_enabled": True, "threshold": 0.6}
+    )
+    # Fresh app has ml_model=None -> enabled setting is NOT yet actively scoring!
+    status = env.admin.get("/v1/ml/status").json()
+    assert status["monitor_enabled"] is True
+    assert status["model_loaded"] is False
+    assert status["live_scoring_active"] is False
+
+    pytest.importorskip("sklearn")
+    from unittest.mock import patch
+
+    from app.product import experiment
+
+    all_expected = [
+        experiment.Observation(
+            str(i),
+            f"s-{i // 4}",
+            i,
+            {
+                "calls_60": 1,
+                "calls_600": 2,
+                "distinct_600": 1,
+                "denied_600": 0,
+                "errors_600": 0,
+                "session_calls": 1,
+            },
+            "EXPECTED",
+        )
+        for i in range(120)
+    ]
+    with patch.object(experiment, "synthetic", return_value=all_expected):
+        cal = env.admin.post("/v1/ml/calibrate", json={"source": "synthetic"})
+    assert cal.status_code == 200, cal.text
+    assert cal.json()["positives"] == 0
+    assert cal.json()["recommended"] is None

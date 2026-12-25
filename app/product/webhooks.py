@@ -114,15 +114,23 @@ def _deliver_one(
     status_code: int | None = None
     error_text: str | None = None
     try:
-        with httpx.Client(
-            timeout=3.0, trust_env=False, follow_redirects=False
-        ) as client:
-            resp = client.post(url, content=body, headers=headers)
-            status_code = resp.status_code
-            if resp.status_code >= 400:
-                error_text = f"HTTP {resp.status_code}"
-    except httpx.HTTPError as exc:
-        error_text = type(exc).__name__[:120]
+        safe_url = validate_webhook_url(url)
+    except ValueError:
+        error_text = "Hedef politikası reddetti."
+        safe_url = None
+    if safe_url is not None:
+        try:
+            with httpx.Client(
+                timeout=3.0, trust_env=False, follow_redirects=False
+            ) as client:
+                resp = client.post(safe_url, content=body, headers=headers)
+                status_code = resp.status_code
+                if 300 <= resp.status_code < 400:
+                    error_text = f"HTTP {resp.status_code} (yönlendirme reddedildi)"
+                elif not (200 <= resp.status_code < 300):
+                    error_text = f"HTTP {resp.status_code}"
+        except httpx.HTTPError as exc:
+            error_text = type(exc).__name__[:120]
     try:
         with sessions_factory() as db:
             hook = db.get(Webhook, webhook_id)
@@ -286,7 +294,7 @@ def test_webhook(wid: str, actor=Depends(admin), db=Depends(session)):
         factory, hook.id, safe_url, hook.secret, payload
     )
     return {
-        "ok": status_code is not None and 200 <= status_code < 400,
+        "ok": status_code is not None and 200 <= status_code < 300,
         "status": status_code,
         "error": error_text,
     }

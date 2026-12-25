@@ -271,6 +271,9 @@ def evaluate_semantic(text: str) -> dict:
     """Return semantic prompt-injection verdict without storing or echoing raw text."""
     threshold = _configured_threshold()
     enabled = os.getenv("AGENTGATE_SEMANTIC_INJECTION", "1") != "0"
+    total_chars = len(text or "")
+    scanned_chars = min(total_chars, _MAX_CHARS)
+    truncated = total_chars > _MAX_CHARS
     if not enabled or not text:
         return {
             "enabled": enabled,
@@ -278,6 +281,9 @@ def evaluate_semantic(text: str) -> dict:
             "score": 0.0,
             "threshold": threshold,
             "concepts": [],
+            "scanned_chars": scanned_chars,
+            "total_chars": total_chars,
+            "truncated": truncated,
         }
     folded = _fold(text[:_MAX_CHARS])
     if len(folded) < _MIN_CHARS:
@@ -287,6 +293,9 @@ def evaluate_semantic(text: str) -> dict:
             "score": 0.0,
             "threshold": threshold,
             "concepts": [],
+            "scanned_chars": scanned_chars,
+            "total_chars": total_chars,
+            "truncated": truncated,
         }
 
     concepts = [
@@ -307,4 +316,7 @@ def evaluate_semantic(text: str) -> dict:
         "score": prob,
         "threshold": threshold,
         "concepts": concepts,
+        "scanned_chars": scanned_chars,
+        "total_chars": total_chars,
+        "truncated": truncated,
     }

@@ -104,6 +104,8 @@ def status(
             )
     shadow_items.sort(key=lambda item: item["score"], reverse=True)
     setting = _setting(db)
+    monitor_enabled = bool(setting.monitor_enabled) if setting else False
+    model_loaded = getattr(request.app.state, "ml_model", None) is not None
     return {
         "ml_available": sklearn_available(),
         "labeled_total": labeled_total,
@@ -111,9 +113,10 @@ def status(
         "labels": labels,
         "shadow_count": len(shadow_items),
         "top_shadow": shadow_items[:10],
-        "monitor_enabled": bool(setting.monitor_enabled) if setting else False,
+        "monitor_enabled": monitor_enabled,
+        "live_scoring_active": monitor_enabled and model_loaded,
         "threshold": float(setting.threshold) if setting else 0.65,
-        "model_loaded": getattr(request.app.state, "ml_model", None) is not None,
+        "model_loaded": model_loaded,
         "last_report": setting.last_report if setting else None,
     }
 
@@ -245,11 +248,16 @@ def calibrate_ml(
                 "f1": round(f1, 3),
             }
         )
-    best = max(points, key=lambda p: (p["f1"], p["precision"]))
+    best = (
+        max(points, key=lambda p: (p["f1"], p["precision"]))
+        if positives > 0
+        else None
+    )
     return {
         "source": data.source,
+        "train": len(training),
         "test": len(future),
         "positives": positives,
-        "recommended": best["threshold"],
+        "recommended": best["threshold"] if best is not None else None,
         "points": points,
     }

@@ -101,6 +101,8 @@ _CEF_SEVERITY = {
 def export_audit(
     format: Literal["jsonl", "cef"] = Query("jsonl"),
     since: int | None = Query(None, ge=0),
+    before_id: int | None = Query(None, gt=0),
+    after_id: int | None = Query(None, gt=0),
     limit: int = Query(1000, ge=1, le=5000),
     actor=Depends(human),
     db=Depends(session),
@@ -110,7 +112,16 @@ def export_audit(
     query = db.query(Event)
     if since is not None:
         query = query.filter(Event.created >= since)
-    rows = query.order_by(Event.id.desc()).limit(limit).all()
+    if before_id is not None:
+        query = query.filter(Event.id < before_id)
+    if after_id is not None:
+        query = query.filter(Event.id > after_id)
+    fetched = query.order_by(Event.id.desc()).limit(limit + 1).all()
+    has_more = len(fetched) > limit
+    rows = fetched[:limit]
+    extra_headers = {}
+    if has_more and rows:
+        extra_headers["X-Next-Cursor"] = str(rows[-1].id)
 
     if format == "cef":
         lines = []
@@ -129,7 +140,8 @@ def export_audit(
             content="\n".join(lines) + ("\n" if lines else ""),
             media_type="text/plain; charset=utf-8",
             headers={
-                "Content-Disposition": 'attachment; filename="AgentGate-audit.cef"'
+                "Content-Disposition": 'attachment; filename="AgentGate-audit.cef"',
+                **extra_headers,
             },
         )
 
@@ -151,6 +163,7 @@ def export_audit(
         content="\n".join(lines) + ("\n" if lines else ""),
         media_type="application/x-ndjson",
         headers={
-            "Content-Disposition": 'attachment; filename="AgentGate-audit.jsonl"'
+            "Content-Disposition": 'attachment; filename="AgentGate-audit.jsonl"',
+            **extra_headers,
         },
     )
