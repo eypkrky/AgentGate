@@ -10,6 +10,7 @@
 
 <p align="center">
   <strong><a href="../README.md">Türkçe</a></strong> ·
+  <a href="https://eypkrky.github.io/AgentGate/en.html">Website and demo</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="LOCAL_AGENTS.md">Windows clients</a> ·
   <a href="ACTIONS.md">REST and MCP</a> ·
