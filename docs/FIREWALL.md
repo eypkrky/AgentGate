@@ -62,6 +62,20 @@ Operatör `AGENTGATE_UPSTREAMS` veya `AGENTGATE_UPSTREAMS_FILE` ile harici MCP s
 
 Ajan `DOCS_MCP_TOKEN` değerini hiçbir zaman görmez. Araçlar `mcp_docs.search` ve `mcp_docs.reply` olarak kaydolur ve tüm güvenlik duvarı katmanlarından geçer.
 
+### MCP bağlantısını seçme
+
+Sunucunun desteklediği protokolü `transport` alanında belirtin. Bir araç çağrısı başarısız olursa AgentGate başka protokolle yeniden denemez.
+
+| `transport` | Kullanım |
+|---|---|
+| `http` (varsayılan) | Yukarıdaki örnekte olduğu gibi doğrudan tek bir `tools/call` isteği kabul eden JSON-RPC uçları için kullanın. |
+| `streamable-http` | [MCP Streamable HTTP](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports) sunucuları için kullanın. Örnekteki `transport` değerini değiştirin ve `url` alanına sunucunun tam MCP adresini yazın. Her işlemde bağlantı başlatılır, varsa oturum kimliği kullanılır ve işlem sonunda oturumu kapatma isteği gönderilir. JSON ve SSE yanıtları desteklenir. |
+| `stdio` | İşletmecinin belirlediği `command` ve `args` ile yerel program başlatılır. `env_passthrough` içinde belirtilen değişkenler aktarılır. İstemci ilk yanıtı aldıktan sonra aracı çağırır ve sonuç gelene kadar giriş kanalını açık tutar. |
+
+Her iki MCP bağlantısında da araç argümanları, sunucu tarafından atanan `_resource` değerini içerir. Yanıt sınırı HTTP'de mesaj başına 64 KiB, stdio'da başlatma dahil toplam 64 KiB'dir. HTTP için 10, stdio için 15 saniye zaman aşımı uygulanır.
+
+Dış sistemde değişiklik yapan araçların `classification` değerini işlevlerine göre `write`, `egress` veya `exec` seçin. Çağrı gönderildikten sonra yanıt kaybolursa sonuç `UNKNOWN` ve hata kodu `WRITE_UNKNOWN` olur. İşlemi yinelemeden önce dış sistemdeki kaydı doğrulayın.
+
 ### Çoklu Yetkili MCP İstemcisi
 
 Tek atamaya kilitli [desktop_mcp.py](../examples/desktop_mcp.py) yanında, tüm aktif yetkileri dinamik olarak sunan [firewall_mcp.py](../examples/firewall_mcp.py) istemcisi kullanılabilir:

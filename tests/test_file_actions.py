@@ -10,7 +10,6 @@ from test_actions import desktop as desktop
 from test_workspace import env as env
 
 from app.product.desktop import text_creator
-from app.product.proposals import Proposals
 from app.product.recovery import sweep
 from app.product.store import Grant, Job, now
 from app.product.tools import Registry
@@ -125,7 +124,7 @@ def test_create_rejected_revoked_or_lost_never_writes(creator):
     assert execute(e, job).status_code == 409
     job = propose(e).json()["id"]
     assert approve(e, job).status_code == 200
-    e.app.state.proposals = Proposals()
+    e.app.state.proposals.discard(job)
     sweep(e.sessions, e.app.state.proposals)
     assert execute(e, job).status_code == 409
     assert e.staff.get("/v1/requests/" + job).json()["code"] == "PROPOSAL_LOST"
@@ -134,6 +133,45 @@ def test_create_rejected_revoked_or_lost_never_writes(creator):
     assert e.admin.post("/v1/grants/" + e.g + "/revoke").status_code == 200
     assert execute(e, job).status_code == 409
     assert not e.path.exists()
+
+
+@pytest.mark.parametrize("ready", [False, True])
+def test_other_worker_cannot_cancel_or_consume_live_proposal(creator, ready):
+    from fastapi.testclient import TestClient
+    from test_workspace import BASE
+
+    from app.product.main import create_app
+
+    e = creator
+    job = propose(e).json()["id"]
+    url = "/v1/requests/" + job
+    token = e.lead.get(url).json()["proposal"]["id"]
+    if ready:
+        assert approve(e, job, token=token).status_code == 200
+    other = create_app(e.sessions, e.source, tools=e.app.state.registry.tools.values())
+    client = e.staff if ready else e.lead
+    with TestClient(
+        other, base_url=BASE, cookies=client.cookies, headers={"X-AgentGate": "1"}
+    ) as peer:
+        sweep(e.sessions, other.state.proposals)
+        view = peer.get(url).json()
+        assert view["proposal_elsewhere"] is True
+        assert "proposal" not in view and "proposal_owner" not in view
+        if ready:
+            denied = peer.post(url + "/execute", json={})
+        else:
+            denied = peer.post(
+                "/v1/reviews/" + job + "/decision",
+                json=dict(version=1, approve=True, reason="VERIFIED", proposal_id=token),
+            )
+        assert denied.status_code == 409 and "korunuyor" in denied.json()["detail"]
+        assert not e.path.exists()
+        assert e.staff.get(url).json()["stage"] == ("READY" if ready else "WAITING")
+        if not ready:
+            assert approve(e, job, token=token).status_code == 200
+        assert execute(e, job).json()["stage"] == "SUCCESS"
+        assert execute(e, job).status_code == 409
+        assert e.path.read_bytes() == TEXT.encode()
 
 
 def test_create_delegated_and_expiry(creator):

@@ -69,6 +69,11 @@ class Proposals:
     def __init__(self):
         self._lock = Lock()
         self._pending = {}
+        self._owner = None
+
+    def is_remote(self, job):
+        """The payload belongs to another live worker or a previous process."""
+        return bool(job.proposal_owner and job.proposal_owner != self._owner)
 
     def _evict_expired(self, current: int):
         expired = [k for k, (expiry, _, _, _) in self._pending.items() if expiry <= current]
@@ -87,6 +92,10 @@ class Proposals:
             agent_count = sum(1 for _, _, a, _ in self._pending.values() if a == job.agent)
             if agent_count >= self.MAX_PER_AGENT:
                 return False
+            # Create the identifier after any pre-fork server startup.
+            if self._owner is None:
+                self._owner = secrets.token_hex(16)
+            job.proposal_owner = self._owner
             self._pending[job.id] = (job.created + APPROVAL_TTL, job.user, job.agent, proposal)
             return True
 

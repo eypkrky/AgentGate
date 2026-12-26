@@ -8,27 +8,30 @@ from pydantic import Field
 from .admin import close_file_grants
 from .auth import Body, admin, human, session
 from .desktop import publish_text, snapshot
+from .proposals import APPROVAL_TTL
 from .quarantine import restoring, same_file_name
 from .source import SourceError
 from .store import FileVersion, Job, audit, lock, now, uid
-from .versions import RollbackChange, archive_for, matches, operation_rows
+from .versions import RollbackChange, archive_tools, matches, operation_rows
 
 router = APIRouter(prefix="/v1/versions")
 
 
-def workspace(request):
-    archive = archive_for(request.app.state.registry)
-    if archive is None:
+def workspaces(request):
+    archives = archive_tools(request.app.state.registry)
+    if not archives:
         raise HTTPException(404, "Sürüm geçmişi bu çalışma alanında açık değil.")
-    return archive
+    return archives
 
 
-def ready(db, archive):
-    return db.query(FileVersion).filter_by(scope=archive.scope, state="READY")
+def ready(db, archives):
+    return db.query(FileVersion).filter(
+        FileVersion.scope.in_(tuple(archives)), FileVersion.state == "READY"
+    )
 
 
-def selected(db, archive, version_id):
-    row = ready(db, archive).filter_by(id=version_id).first()
+def selected(db, archives, version_id):
+    row = ready(db, archives).filter_by(id=version_id).first()
     if row is None:
         raise HTTPException(404, "Sürüm bulunamadı.")
     return row
@@ -66,8 +69,8 @@ def status_of(row, active):
     return "AVAILABLE"
 
 
-def metadata(row, status):
-    return dict(
+def metadata(row, status, archives):
+    item = dict(
         id=row.id,
         name=row.name,
         number=row.number,
@@ -80,6 +83,11 @@ def metadata(row, status):
         source=row.source,
         status=status,
     )
+    if len(archives) > 1:
+        # The registry has unique tool names. No host paths or scope digests
+        # need to leave the server to distinguish two files with the same name.
+        item["archive_tool"] = archives[row.scope].name
+    return item
 
 
 @router.get("")
@@ -90,8 +98,8 @@ def history(
     actor=Depends(admin),
     db=Depends(session),
 ):
-    archive = workspace(request)
-    entries = ready(db, archive)
+    archives = workspaces(request)
+    entries = ready(db, archives)
     if name:
         entries = entries.filter(same_file_name(FileVersion.name, name))
     total = entries.count()
@@ -100,14 +108,16 @@ def history(
     items = []
     files = {}
     for row in entries.order_by(FileVersion.seq.desc()).offset(offset).limit(page_size):
-        if row.name not in files:
-            files[row.name] = active_file(db, archive, row.name)
-        status = status_of(row, files[row.name])
+        archive = archives[row.scope].archive
+        key = (row.scope, row.name)
+        if key not in files:
+            files[key] = active_file(db, archive, row.name)
+        status = status_of(row, files[key])
         try:
             archive.read(row)
         except SourceError:
             status = "DAMAGED"
-        items.append(metadata(row, status))
+        items.append(metadata(row, status, archives))
     return dict(items=items, total=total, offset=offset, page_size=page_size)
 
 
@@ -116,8 +126,9 @@ def compare(
     version_id: str, request: Request, actor=Depends(admin), db=Depends(session)
 ):
     lock(db, shared=True)
-    archive = workspace(request)
-    row = selected(db, archive, version_id)
+    archives = workspaces(request)
+    row = selected(db, archives, version_id)
+    archive = archives[row.scope].archive
     active = active_file(db, archive, row.name)
     status = status_of(row, active)
     try:
@@ -125,7 +136,7 @@ def compare(
     except SourceError:
         raise HTTPException(409, "Arşiv kopyası eksik veya değiştirilmiş.") from None
     preview = dict(text=target.text, bytes=row.size)
-    result = metadata(row, status)
+    result = metadata(row, status, archives)
     if status == "AVAILABLE":
         head, current, _ = active
         preview.update(before=current.text, previous_bytes=head.size)
@@ -147,8 +158,10 @@ def rollback(
 ):
     # human() acquired the exclusive lock. Only server-side, verified bytes
     # from the current file's lineage can become the next version.
-    archive = workspace(request)
-    row = selected(db, archive, version_id)
+    archives = workspaces(request)
+    row = selected(db, archives, version_id)
+    tool = archives[row.scope]
+    archive = tool.archive
     active = active_file(db, archive, row.name)
     head, current, _ = active
     if status_of(row, active) != "AVAILABLE" or data.current_id != head.id:
@@ -205,7 +218,14 @@ def rollback(
             503,
             "Sonuç doğrulanamadı. Yeniden denemeden önce AgentGate’i yeniden başlatın.",
         ) from None
-    revoked = close_file_grants(db, actor.user, config, change.name)
+    revoked = close_file_grants(
+        db,
+        actor.user,
+        config,
+        change.name,
+        registry=request.app.state.registry,
+        restored_root=tool.root_dir,
+    )
     audit(
         db,
         actor.user,
@@ -216,23 +236,33 @@ def rollback(
         revoked=revoked,
     )
     db.commit()
-    return {**metadata(new, "CURRENT"), "revoked": revoked}
+    return {**metadata(new, "CURRENT", archives), "revoked": revoked}
 
 
-def reconcile_versions(db, config, registry):
-    """On local startup, verify the outcome on disk without replaying any write."""
-    archive = archive_for(registry)
-    if not archive:
+def reconcile_versions(db, config, registry, proposals=None, *, stale_only=False):
+    """Verify publication without replaying writes or taking a live worker's claim."""
+    archives = archive_tools(registry)
+    if not archives:
         return
     operations = (
-        db.query(FileVersion.operation)
-        .filter_by(scope=archive.scope, state="PENDING")
+        db.query(FileVersion.scope, FileVersion.operation)
+        .filter(FileVersion.scope.in_(tuple(archives)), FileVersion.state == "PENDING")
         .distinct()
         .all()
     )
-    for (operation,) in operations:
+    for scope, operation in operations:
+        tool = archives[scope]
+        archive = tool.archive
         rows = operation_rows(db, operation)
         pending = rows[-1]
+        job = db.get(Job, operation) if pending.kind != "ROLLBACK" else None
+        if stale_only and (not job or job.created + APPROVAL_TTL > now()):
+            continue
+        if (
+            job and job.stage == "RUNNING" and proposals is not None
+            and proposals.is_remote(job) and job.created + APPROVAL_TTL > now()
+        ):
+            continue
         latest = archive.latest(db, pending.name)
         try:
             if latest and latest.seq > pending.seq:
@@ -246,9 +276,15 @@ def reconcile_versions(db, config, registry):
         if pending.kind == "ROLLBACK":
             # A crash can leave the live file or its identity in doubt. Never
             # carry older access across an interrupted administrative restore.
-            revoked = close_file_grants(db, "system", config, pending.name)
+            revoked = close_file_grants(
+                db,
+                "system",
+                config,
+                pending.name,
+                registry=registry,
+                restored_root=tool.root_dir,
+            )
         else:
-            job = db.get(Job, operation)
             if job and job.stage == "RUNNING":
                 job.stage, job.code = "UNKNOWN", "WRITE_UNKNOWN"
                 job.updated = job.finished = now()

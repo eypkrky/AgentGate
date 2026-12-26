@@ -86,14 +86,15 @@ def main():
             "link-oidc",
             "tenant-create",
             "tenant-list",
+            "tenant-migrate",
         ],
     )
     parser.add_argument("--tenant", default="")
     parser.add_argument("--store", default="local")
     parser.add_argument("--admin", dest="admin_name", default="")
     args = parser.parse_args()
-    if args.operation in ("tenant-create", "tenant-list"):
-        from .tenants import list_tenants, provision_tenant
+    if args.operation in ("tenant-create", "tenant-list", "tenant-migrate"):
+        from .tenants import list_tenants, migrate_tenant, provision_tenant
 
         if args.operation == "tenant-list":
             items = list_tenants()
@@ -101,18 +102,32 @@ def main():
                 print("Henüz izole kiracı yok.")
                 return
             for item in items:
-                print(f"{item['slug']} -> {item['display_target']}")
+                state = "hazır" if item["ready"] else "kurulum eksik veya okunamadı"
+                if not item["ready"] and item.get("revision") and item.get("store"):
+                    state = "şema kontrolü gerekli"
+                print(f"{item['slug']} [{state}] -> {item['display_target']}")
             return
         slug = args.tenant or input("Kiracı kimliği (ör. acme) > ").strip()
+        if args.operation == "tenant-migrate":
+            try:
+                migrate_tenant(slug)
+            except ValueError as exc:
+                raise SystemExit(str(exc)) from None
+            print("Kiracı şeması güncel.", slug)
+            return
         admin_name = args.admin_name or input("Yönetici kullanıcı adı > ").strip()
         password = getpass("Yönetici parolası (en az 12 karakter) > ")
         confirm = getpass("Parolayı tekrar girin > ")
         if password != confirm:
             raise SystemExit("Parolalar eşleşmiyor.")
-        info = provision_tenant(
-            slug, store=args.store, admin_name=admin_name, password=password
-        )
-        print("Kiracı hazır.", info["slug"], "->", info["display_target"])
+        try:
+            info = provision_tenant(
+                slug, store=args.store, admin_name=admin_name, password=password
+            )
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from None
+        message = "Kiracı hazır." if info["created"] else "Kiracı mevcut. Yönetici değişmedi."
+        print(message, info["slug"], "->", info["display_target"])
         return
     if args.operation == "local" and port_occupied():
         import httpx
@@ -233,6 +248,27 @@ def main():
             tools = local_tools(directory)
             print("Ajanların dosya alanı", directory)
         app = create_app(sessions, source, tools=tools)
+        if (
+            sys.platform == "win32"
+            and os.getenv("AGENTGATE_DESKTOP") == "1"
+            and os.getenv("AGENTGATE_AGENT_WATCH", "1") == "1"
+        ):
+            from .agent_watch import AgentWatch, installation_sources
+            from .agent_connections import Connections
+            from .guard_hook import KEY_FILE
+
+            try:
+                app.state.agent_watch = AgentWatch(
+                    os.getenv("AGENTGATE_WATCH_EXE", ""),
+                    key_path=KEY_FILE,
+                    discover=installation_sources,
+                )
+                app.state.agent_connections = Connections(KEY_FILE)
+            except ValueError as error:
+                raise SystemExit(f"AGENTGATE_WATCH_EXE · {error}") from None
+            print(
+                "Yerel ajan takibi açık · Windows oturumu ve bilinen kurulum konumları"
+            )
         if directory:
             app.state.folder_name = directory.name
         address = "http://127.0.0.1:8765"

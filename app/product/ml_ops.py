@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+from time import monotonic
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -23,20 +24,43 @@ def sklearn_available() -> bool:
     return importlib.util.find_spec("sklearn") is not None
 
 
-def restore_model(app_state, db) -> bool:
-    """Warm-reload the IsolationForest model on startup when live monitoring is enabled."""
-    setting = _setting(db)
-    if setting is None or not setting.monitor_enabled or not sklearn_available():
-        return False
+def _train_from_reviews(db):
+    if not sklearn_available():
+        return None, 0
     try:
         rows = experiment.reviewed(db)
         training, _ = experiment.partition(rows)
-        model = experiment.model_for(training)
-    except ValueError:
-        return False
-    app_state.ml_model = model
-    audit(db, "system", "ML_MODEL_RESTORED", "ml", train=len(training))
-    return True
+        return experiment.model_for(training), len(training)
+    except (ImportError, ValueError):
+        return None, 0
+
+
+def _remember(state, revision, model):
+    state.ml_model = model
+    state.ml_revision = revision
+    state.ml_retry_after = 0.0 if model is not None else monotonic() + 60
+
+
+def _sync_model(state, db, setting, *, startup=False):
+    """Workers refit locally on first use. Never deserialize a foreign model."""
+    if setting is None or not setting.monitor_enabled:
+        return None
+    if not hasattr(state, "ml_model_lock"):
+        return getattr(state, "ml_model", None)
+    with state.ml_model_lock:
+        if state.ml_revision == setting.model_revision and (
+            state.ml_model is not None or monotonic() < state.ml_retry_after
+        ):
+            return state.ml_model
+        model, count = _train_from_reviews(db)
+        _remember(state, setting.model_revision, model)
+        if startup and model is not None:
+            audit(db, "system", "ML_MODEL_RESTORED", "ml", train=count)
+        return model
+
+
+def restore_model(app_state, db) -> bool:
+    return _sync_model(app_state, db, _setting(db), startup=True) is not None
 
 
 def _supervisor(actor=Depends(human)):
@@ -47,6 +71,19 @@ def _supervisor(actor=Depends(human)):
 
 def _setting(db) -> MlSetting | None:
     return db.get(MlSetting, 1)
+
+
+def invalidate_review_model(db, job, new_label):
+    """Called under the same installation lock and transaction as the label edit."""
+    if (
+        job.label != new_label
+        and (job.label in VALID_LABELS or new_label in VALID_LABELS)
+        and job.features
+        and job.created >= now() - 30 * 86400
+    ):
+        setting = _setting(db)
+        if setting is not None and setting.monitor_enabled:
+            setting.model_revision += 1
 
 
 def _ensure_setting(db) -> MlSetting:
@@ -66,8 +103,8 @@ def live_scorer(app, db, features: dict) -> dict:
     Never downgrades a decision and never automatically blocks traffic.
     """
     result = baseline(features)
-    model = getattr(app.state, "ml_model", None)
     setting = _setting(db)
+    model = _sync_model(app.state, db, setting)
     if model is not None and setting is not None and setting.monitor_enabled:
         try:
             score = float(-model.score_samples([vector(features)])[0])
@@ -121,6 +158,8 @@ def status(
     shadow_items.sort(key=lambda item: item["score"], reverse=True)
     setting = _setting(db)
     monitor_enabled = bool(setting.monitor_enabled) if setting else False
+    if monitor_enabled:
+        _sync_model(request.app.state, db, setting)
     model_loaded = getattr(request.app.state, "ml_model", None) is not None
     live_active = monitor_enabled and model_loaded
     startup_warning = ""
@@ -170,7 +209,6 @@ def evaluate_ml(
         else:
             rows = experiment.reviewed(db)
             report, model = experiment.evaluate(rows, "reviewed")
-            request.app.state.ml_model = model
             if data.shadow:
                 report["scored"] = experiment.shadow(
                     db, model, report, max(r.created for r in rows)
@@ -178,6 +216,8 @@ def evaluate_ml(
     except ValueError as error:
         raise HTTPException(422, str(error)) from None
     setting = _ensure_setting(db)
+    if data.source == "reviewed":
+        setting.model_revision += 1
     setting.last_report = report
     setting.updated = now()
     audit(
@@ -190,6 +230,9 @@ def evaluate_ml(
         scored=report.get("scored", 0),
     )
     db.commit()
+    if data.source == "reviewed":
+        with request.app.state.ml_model_lock:
+            _remember(request.app.state, setting.model_revision, model)
     return report
 
 
@@ -207,11 +250,11 @@ def update_settings(
 ):
     lock(db)
     setting = _ensure_setting(db)
+    if data.monitor_enabled and not setting.monitor_enabled:
+        setting.model_revision += 1
     setting.monitor_enabled = data.monitor_enabled
     setting.threshold = round(float(data.threshold), 4)
     setting.updated = now()
-    if setting.monitor_enabled and getattr(request.app.state, "ml_model", None) is None:
-        restore_model(request.app.state, db)
     audit(
         db,
         actor.user,
@@ -221,6 +264,8 @@ def update_settings(
         threshold=setting.threshold,
     )
     db.commit()
+    if setting.monitor_enabled:
+        _sync_model(request.app.state, db, setting)
     model_loaded = getattr(request.app.state, "ml_model", None) is not None
     return {
         "monitor_enabled": setting.monitor_enabled,

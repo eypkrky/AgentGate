@@ -22,15 +22,16 @@ def expire(db, t):
         audit(db, "system", job.stage, job.id)
 
 
-def sweep(sessions, proposals=None, startup_registry=None, app_state=None):
+def sweep(sessions, proposals=None, startup_registry=None, app_state=None, *, periodic=False):
     with sessions() as db:
         config = lock(db)
         if startup_registry is not None:
             from .admin import reconcile_restores
             from .version_api import reconcile_versions
 
-            reconcile_restores(db, config, startup_registry)
-            reconcile_versions(db, config, startup_registry)
+            if not periodic:
+                reconcile_restores(db, config, startup_registry)
+            reconcile_versions(db, config, startup_registry, proposals, stale_only=periodic)
         if app_state is not None:
             from .ml_ops import restore_model
 
@@ -41,6 +42,8 @@ def sweep(sessions, proposals=None, startup_registry=None, app_state=None):
         expire(db, t)
         if proposals is not None:
             for job in db.query(Job).filter(Job.stage.in_(("WAITING", "READY"))):
+                if proposals.is_remote(job):
+                    continue
                 if (job.risk or {}).get("write") and not proposals.get(job):
                     job.stage, job.code, job.updated = "CANCELLED", "PROPOSAL_LOST", t
                     job.review = "CANCELLED"
@@ -64,16 +67,26 @@ async def lifespan(app):
         while True:
             await asyncio.sleep(60)
             try:
-                await asyncio.to_thread(sweep, app.state.sessions, app.state.proposals)
+                await asyncio.to_thread(
+                    sweep, app.state.sessions, app.state.proposals,
+                    app.state.registry, periodic=True,
+                )
             except SQLAlchemyError:
                 logging.error(
                     "İş kontrolü ertelendi. Veritabanı bağlantısını inceleyin."
                 )
 
-    task = asyncio.create_task(reconcile())
+    watch = getattr(app.state, "agent_watch", None)
+    tasks = []
+    if watch is not None:
+        await asyncio.to_thread(watch.sample)
+        tasks.append(asyncio.create_task(watch.run()))
+    tasks.append(asyncio.create_task(reconcile()))
     try:
         yield
     finally:
-        task.cancel()
-        with suppress(asyncio.CancelledError):
-            await task
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            with suppress(asyncio.CancelledError):
+                await task

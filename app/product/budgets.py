@@ -61,6 +61,22 @@ def usage_totals(db, agent_id: str, t: int | None = None) -> tuple[int, int, int
     return int(tokens or 0), int(micro_usd or 0), int(unknown_calls or 0)
 
 
+def _exceeds_limit(budget: AgentBudget, tokens: int, micro_usd: int) -> bool:
+    cap_micro = _budget_cap_micro(budget)
+    return (budget.max_tokens_day is not None and tokens > budget.max_tokens_day) or (
+        cap_micro is not None and micro_usd > cap_micro
+    )
+
+
+def budget_exceeded(db, agent_id: str) -> bool:
+    """Recheck a previously admitted job without charging its usage a second time."""
+    budget = db.get(AgentBudget, agent_id, populate_existing=True)
+    if budget is None:
+        return False
+    tokens, micro_usd, _ = usage_totals(db, agent_id)
+    return _exceeds_limit(budget, tokens, micro_usd)
+
+
 def check_budget(
     db,
     agent_id: str,
@@ -111,9 +127,7 @@ def check_budget(
     next_tokens = used_tokens + eff_tokens
     next_micro = used_micro + eff_micro
 
-    if (has_token_cap and next_tokens > budget.max_tokens_day) or (
-        cap_micro is not None and next_micro > cap_micro
-    ):
+    if _exceeds_limit(budget, next_tokens, next_micro):
         return (
             Control(
                 "BLOCK",

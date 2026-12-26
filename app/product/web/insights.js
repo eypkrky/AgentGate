@@ -6,11 +6,16 @@ function choicesFor(name,items,value){
 let alertFeed=null, latestAlert=0, timerRunning=false, activityFilter={agent:"",user:"",hours:"24"}
 const decisionKeys=["ALLOW","MONITOR","APPROVAL","BLOCK"]
 const total=bar=>decisionKeys.reduce((sum,key)=>sum+(bar[key]||0),0)
+function activityTime(timestamp,local,options){
+ // Format server wall time without applying the browser's offset a second time.
+ const d=local?new Date(local.slice(0,16)+"Z"):new Date(timestamp*1000)
+ return d.toLocaleString("tr-TR",{timeZone:local?"UTC":"Europe/Istanbul",...options})
+}
 function bars(rows,period){
  const peak=Math.max(1,...rows.map(total)),w=720/rows.length
  const chart=rows.map((bar,i)=>{
-  const d=new Date(bar.time*1000)
-  const label=d.toLocaleString("tr-TR",{timeZone:"Europe/Istanbul",...(period===3600?{hour:"2-digit",minute:"2-digit"}:{day:"numeric",month:"short"})})
+  const label=activityTime(bar.time,bar.local_time,period===3600?{hour:"2-digit",minute:"2-digit"}:{day:"numeric",month:"short"})
+  const offset=period===3600&&bar.local_time?" UTC"+esc(bar.local_time.slice(16)):""
   const x=i*w+3,width=w-6
   let y=169
   let parts=decisionKeys.map(key=>{
@@ -18,7 +23,7 @@ function bars(rows,period){
     y-=h
     return `<rect class="bar-${key}" x="${x}" y="${y}" width="${width}" height="${h}"/>`
   }).join("")
-  return `<g><title>${label} · ${decisionKeys.map(key=>status[key]+" "+bar[key]).join(", ")}</title>
+  return `<g><title>${label}${offset} · ${decisionKeys.map(key=>status[key]+" "+bar[key]).join(", ")}</title>
   <rect class="bar-bg" x="${x}" y="19" width="${width}" height="150" rx="2"/>${parts}
   ${total(bar)?`<text x="${x+width/2}" y="${y-5}">${total(bar)}</text>`:""}
   ${period!==3600||i%3===0?`<text x="${x+width/2}" y="191">${period===3600?label.slice(0,2):label}</text>`:""}</g>`
@@ -31,7 +36,7 @@ function metrics(){
  return block("Etkinlik kapsamı",form("activityFilter",'<div class="tri">'+field("Zaman",choicesFor("hours",{24:"24 saat dilimi",168:"7 gün"},activityFilter.hours))+
  field("Ajan",choicesFor("agent",{"":"Tümü",...data.agents},activityFilter.agent))+field("Çalışan",choicesFor("user",{"":"Tümü",...data.people},activityFilter.user))+'</div>',"Görünümü güncelle"))+
  summaryCards(items)+block("Karar dağılımı",'<div class="steps">'+decisionKeys.map(k=>pill(k)).join("")+'</div>'+bars(data.bars,data.bucket),
- 'Canlı · 5 saniye · Türkiye saati · Son veri '+fmt(data.current))+
+ 'Canlı · 5 saniye · '+esc(data.timezone||"UTC+03:00")+' · Son veri '+activityTime(data.current,data.current_local,{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}))+
  block("Ajan bazında kullanım",table(["Ajan","Çalışan","Çağrı",""],data.profiles.map(p=>[esc(data.agents[p.agent]||p.agent.slice(0,8)),esc(data.people[p.user]||p.user.slice(0,8)),p.count,button("agentView","Geçmişi aç",p.agent)])))+
  block("Karar ve sonuç nedenleri",table(["Açıklama","Adet"],Object.entries(data.reasons).map(([key,n])=>[esc(messages[key]||key),n])))+
  block("Son 40 çağrı",jobs(data.jobs))
@@ -182,7 +187,7 @@ function reportsPage(){
  return block("Bugün · "+data.today.day,'<p>'+data.today.requests+' çağrı · '+data.today.agents+' ajan · '+data.today.users+' çalışan</p><a href="'+apiBase+'/v1/insights/download" download class="shopLink">Raporları JSON olarak indir ↓</a>'+
  table(["Karar","Çağrı"],decisionKeys.map(k=>[pill(k),data.today.decisions[k]||0])))+
  block("Günlük raporlar",table(["Gün","Toplam","Engel","Onay","Hata",""],data.archive.map(d=>[d.day,d.requests,d.decisions.BLOCK||0,d.decisions.APPROVAL||0,d.stages.FAILED||0,button("reportOpen","Ayrıntılar",d.day)])),
- "Türkiye saatiyle 00.06 sonrasında oluşturulur. Uygulama kapalı kaldıysa açılışta son yedi gün tamamlanır. En son 30 rapor gösterilir.")
+ esc(data.today.timezone||"UTC+03:00")+" saat diliminde 00.06 sonrasında oluşturulur. Uygulama kapalı kaldıysa açılışta son yedi gün tamamlanır. En son 30 rapor gösterilir.")
 }
 function reportDetail(day){
  const data=state.reports.archive.find(d=>d.day===day)
@@ -227,6 +232,8 @@ function clearPrivate(){
  activityFilter={agent:"",user:"",hours:"24"}
 }
 function badge(){
+ const mobile=document.querySelector('#sectionNav option[value="alerts"]')
+ if(mobile)mobile.textContent="Bildirimler"+(alertFeed?.unread?" ("+alertFeed.unread+")":"")
  const label=document.querySelector('nav [data-id="alerts"]')
  if(label)label.innerHTML='<span>Bildirimler</span>'+(alertFeed?.unread?'<span class="navCount">'+alertFeed.unread+'</span>':'')
 }
@@ -235,6 +242,8 @@ async function pollEvents(){
  const before=state
  timerRunning=true
  try{
+  await updateWatch(before)
+  if(before!==state||working)return
   const data=await api("insights/alerts")
   if(before!==state||working)return
   const current=data.items[0]?.id||0

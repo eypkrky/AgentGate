@@ -3,6 +3,8 @@
 import time
 from pathlib import Path
 
+import httpx
+
 from app.product.model_runtime import start_local, stop_local
 from app.product.planner import model_name, plan
 
@@ -14,7 +16,11 @@ def main():
             try:
                 print(Path(model_name()).name, flush=True)
                 break
-            except OSError:
+            except httpx.HTTPStatusError as error:
+                if error.response.status_code != 503:
+                    raise
+                time.sleep(1)
+            except (OSError, httpx.TransportError):
                 time.sleep(1)
         else:
             raise SystemExit("Model erişilemiyor.")

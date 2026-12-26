@@ -5,11 +5,13 @@ from __future__ import annotations
 import os
 import re
 from contextlib import AsyncExitStack, asynccontextmanager
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit, urlunsplit
 
 from fastapi import FastAPI
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
 from . import auth
@@ -124,24 +126,43 @@ def provision_tenant(
         sessions = connect(db_url)
         engine = sessions.kw["bind"]
 
-    migrate(engine)
-    with sessions() as db:
-        if db.get(Installation, 1) is None:
-            auth.bootstrap(db, store, admin_name, password)
+    try:
+        migrate(engine)
+        with sessions() as db:
+            installed = db.get(Installation, 1)
+            if installed is None:
+                auth.bootstrap(db, store, admin_name, password)
+            elif installed.store != store:
+                raise ValueError("Bu kiracı farklı bir mağazaya kayıtlı.")
+    finally:
+        # Provisioning owns its pool. Do not keep a Windows file handle open.
+        engine.dispose()
     return {
         "slug": clean,
         "store": store,
+        "created": installed is None,
+        "ready": True,
         "db_url": db_url,
         "display_target": safe_db_label(db_url),
         "workspace_dir": str(workspace_dir) if workspace_dir else None,
     }
 
 
-def _read_store(sessions) -> str | None:
+@lru_cache(maxsize=1)
+def _schema_head() -> str:
+    from alembic.script import ScriptDirectory
+
+    return ScriptDirectory(str(Path(__file__).parent / "migrations")).get_current_head()
+
+
+def _read_installation(sessions):
     try:
         with sessions() as db:
-            inst = db.get(Installation, 1)
-            return inst.store if inst else None
+            row = db.execute(
+                text("SELECT store, (SELECT version_num FROM alembic_version) "
+                     "FROM installation WHERE id = 1")
+            ).first()
+            return tuple(row) if row else (None, None)
     finally:
         engine = sessions.kw.get("bind")
         if engine is not None:
@@ -155,10 +176,12 @@ def list_tenants(*, root: Path | None = None, pg_url: str | None = None) -> list
         from psycopg import sql
 
         raw_pg = pg.replace("postgresql+psycopg://", "postgresql://", 1)
-        with psycopg.connect(raw_pg) as conn:
+        # Each schema is independently provisioned. An incomplete one must
+        # not abort the transaction used for every subsequent lookup.
+        with psycopg.connect(raw_pg, autocommit=True) as conn:
             rows = conn.execute(
                 "SELECT schema_name FROM information_schema.schemata "
-                "WHERE schema_name LIKE 'tenant_%' ORDER BY schema_name"
+                "WHERE left(schema_name, 7) = 'tenant_' ORDER BY schema_name"
             ).fetchall()
             items = []
             for (schema_name,) in rows:
@@ -167,23 +190,26 @@ def list_tenants(*, root: Path | None = None, pg_url: str | None = None) -> list
                     clean = validate_slug(slug)
                 except ValueError:
                     continue
-                store_name = None
+                store_name, revision = None, None
                 try:
                     row = conn.execute(
-                        sql.SQL("SELECT store FROM {}.installation WHERE id = 1").format(
-                            sql.Identifier(schema_name)
-                        )
+                        sql.SQL(
+                            "SELECT store, (SELECT version_num FROM {schema}.alembic_version) "
+                            "FROM {schema}.installation WHERE id = 1"
+                        ).format(schema=sql.Identifier(schema_name))
                     ).fetchone()
                     if row:
-                        store_name = row[0]
-                except Exception:
-                    store_name = None
+                        store_name, revision = row
+                except (psycopg.ProgrammingError, psycopg.errors.CardinalityViolation):
+                    pass
                 url = tenant_db_url(clean, base_url=pg)
                 items.append(
                     {
                         "slug": clean,
                         "schema": schema_name,
                         "store": store_name,
+                        "revision": revision,
+                        "ready": bool(store_name) and revision == _schema_head(),
                         "db_url": url,
                         "display_target": safe_db_label(url),
                         "workspace_dir": None,
@@ -205,10 +231,16 @@ def list_tenants(*, root: Path | None = None, pg_url: str | None = None) -> list
         db_file = entry / "workspace.db"
         if db_file.is_file():
             url = "sqlite:///" + db_file.as_posix()
+            try:
+                store_name, revision = _read_installation(connect(url))
+            except SQLAlchemyError:
+                store_name, revision = None, None
             items.append(
                 {
                     "slug": clean,
-                    "store": _read_store(connect(url)),
+                    "store": store_name,
+                    "revision": revision,
+                    "ready": bool(store_name) and revision == _schema_head(),
                     "db_url": url,
                     "display_target": safe_db_label(url),
                     "workspace_dir": str(entry / "workspace.db.files"),
@@ -217,14 +249,40 @@ def list_tenants(*, root: Path | None = None, pg_url: str | None = None) -> list
     return items
 
 
+def migrate_tenant(slug: str, *, root: Path | None = None, pg_url: str | None = None):
+    """Only upgrade a previously identified installation. Never initialize a typo."""
+    clean = validate_slug(slug)
+    items = list_tenants(root=root, pg_url=pg_url)
+    item = next((t for t in items if t["slug"] == clean), None)
+    if not item or not item["store"] or not item["revision"]:
+        raise ValueError("Geçerli bir kiracı kurulumu bulunamadı.")
+    engine = connect(item["db_url"]).kw["bind"]
+    try:
+        migrate(engine)
+    finally:
+        engine.dispose()
+
+
 def create_tenant_app(
     info: dict, *, source=None, tools=(), plan=None
 ) -> FastAPI:
     """Create a tenant app explicitly pinned to its own workspace (never global env)."""
+    if info.get("ready") is False:
+        if info.get("revision") and info.get("store"):
+            raise ValueError("Kiracı şeması farklı. tenant-migrate ile güncelleyin.")
+        raise ValueError("Kiracı kurulumu eksik veya veritabanı okunamadı.")
+    sessions = connect(info["db_url"])
+    try:
+        return _build_tenant_app(sessions, info, source, tools, plan)
+    except Exception:
+        sessions.kw["bind"].dispose()
+        raise
+
+
+def _build_tenant_app(sessions, info, source, tools, plan):
     from .main import create_app
     from .source import Orders
 
-    sessions = connect(info["db_url"])
     if source is None:
         store_name = info.get("store")
         if not store_name:
@@ -283,13 +341,16 @@ def create_multi_tenant_app(tenant_apps: dict[str, FastAPI]) -> FastAPI:
     validated: list[tuple[str, FastAPI]] = []
     for slug, app in tenant_apps.items():
         clean = validate_slug(slug)
-        for norm in sorted(_app_workspace_dirs(app)):
+        if getattr(app.state, "agent_watch", None) is not None:
+            raise ValueError("Yerel ajan takibi kiracı uygulamalarında kullanılamaz.")
+        directories = sorted(_app_workspace_dirs(app))
+        for norm in directories:
             for other_slug, other_norm in seen_dirs:
                 if _dirs_overlap(norm, other_norm):
                     raise ValueError(
                         f"İki kiracı aynı veya iç içe çalışma dizinini paylaşamaz ({other_slug}, {clean})."
                     )
-            seen_dirs.append((clean, norm))
+        seen_dirs.extend((clean, norm) for norm in directories)
         validated.append((clean, app))
 
     @asynccontextmanager

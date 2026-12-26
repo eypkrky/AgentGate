@@ -10,13 +10,27 @@ Eski demo ve Kıyı Kahve / iyzico katmanları çekirdekten tamamen kaldırılm�
 
 | Kontrol | Sonuç | Denenen kapsam |
 |---|---|---|
-| Yerel Python paketi | 241 test geçti | Windows, Python 3.11, geçici SQLite veritabanları (`test_workspace`, `test_actions`, `test_file_actions`, `test_quarantine`, `test_versions`, `test_insights`, `test_identity_flow`, `test_desktop_mcp`, `test_experiment`, `test_security_hardening`, `test_firewall_policy`, `test_inspector_dlp_taint`, `test_mcp_proxy`, `test_rule_history`, `test_rule_bundles`, `test_isolated_agent`, `test_windows_box`, `test_external_agent`, `test_windows_external`, `test_semantic_guard`, `test_ml_ops`, `test_webhooks_and_siem`, `test_budgets_and_tenants`, `test_sdk`) |
+| Yerel Python paketi | 349 test geçti | Windows, Python 3.11, geçici SQLite veritabanları ve [tüm test dosyaları](../tests/) |
+| [Yerel takip ve ön kontrol](LOCAL_AGENTS.md) | 60 test geçti | Süreç ve kurulum kaynakları, yerel yönetici erişimi, oturuma özel proje tablosu, kapsam çakışmaları, önizleme, eşleştirme, kaldırma, imzalı kararlar, yeni çağrı bekleme ve istemci denemeleri. Yerel pakete dahildir. |
+| [Bağlantı paneli](../app/product/web/local-agents.js) | Edge üzerinde geçici profillerle denendi | Üç istemcinin tanımı kuruldu ve kaldırıldı. Üretilen betiklere iletilen altı örnek çağrı panelde görüldü. İptal, farklı ayarların korunması, anahtar onarımı, açık ve koyu tema kontrol edildi. Proje yolu testte geçici klasöre sabitlendi. Windows seçicisinde elle seçim bu denemede doğrulanamadı. |
+| Codex CLI 0.180.0-alpha.5.1 | 6/6 canlı adım geçti | [Yerel Gemma 4 12B ile CLI](../checks/codex_guard.py). Sabit bir MCP yazıcısıyla kontrol ve engel, terminal engeli, izinli okuma, yeni kuralla ret ve eşleştirme anahtarı kaybı. |
+| Antigravity 2.43.1 | 4/4 canlı adım geçti | [Masaüstünde yeni test projesi](../checks/antigravity_guard.py). Yerleşik dosya yazma ve terminal çağrıları reddedildi. Tek seferlik izinle doğru not okundu. Ek kuralla aynı çağrı engellendi. |
+| Claude Code 2.1.296 | Yazma engellendi, yetkili okuma başarılı | [Gerçek CLI ve yerel model taklidi](../checks/claude_guard.py). Geçici kullanıcı profilinde otomatik yükleme, SQLite ve gerçek MCP bağlantısı. |
 | Wheel paketleme ve dışarıdan çalıştırma | Başarılı | `agentgate-0.6.0-py3-none-any.whl` içinde `app/product/web/*` ve `migrations/*` doğrulandı; kaynak klasörü dışında `/health`, `/`, `/workspace.js`, `/style.css` ve `/mark.svg` HTTP 200 döndü |
-| PostgreSQL 16.2 (yerel geçici sunucu) | 167 test geçti | İki ayrı kiracı şeması ve CI `postgres` seçkisi (18 dosya; yalnızca SQLite dosya yedeğine özgü 1 test atlandı) |
+| PostgreSQL 16.2 (yerel geçici sunucu) | Önceki çalıştırmada 238 test geçti | CI tanımındaki 22 dosya yerelde çalıştı. Sadece SQLite yedeğine özgü bir test atlandı. Son istemci değişikliklerinden sonra PostgreSQL paketi yeniden çalıştırılmadı. |
+| Yerel yük denemesi | 120 çağrı, 0 hata | [Yük betiği](../checks/load.py) ile 100.000 kayıt üzerinde 10 eşzamanlı kullanıcı. Ortanca 194,3 ms, p95 307,9 ms, karar p95 173,3 ms. Sabit yanıtlı yerel kaynak kullanıldı. |
 | 120 istekli pilot provası | 120 istek, 40 engel | Geçici CSV kaynağı (`checks/pilot.py`). `4 ALLOW`, `8 MONITOR`, `68 APPROVAL`, `40 BLOCK`. Yedekten dönüş doğrulandı (`restore_verified: true`), eski oturum reddedildi (`old_session_rejected: true`). |
-| JavaScript sözdizimi | 9 dosya geçti | `workspace.js`, `actions.js`, `versions.js`, `insights.js`, `firewall.js`, `worker.cjs`, `agent.js`, `boundary.cjs`, `file_agent.cjs` (`node --check`) |
+| JavaScript sözdizimi | 10 dosya geçti | `workspace.js`, `actions.js`, `versions.js`, `insights.js`, `firewall.js`, `local-agents.js`, `worker.cjs`, `agent.js`, `boundary.cjs`, `file_agent.cjs` (`node --check`) |
 | Statik analiz ve bağımlılık | 0 hata | `ruff check --select F,E,W,B --ignore E501,B008,B905` ve `pip check` |
 | Sentetik ML deneyi | Çalıştı | `python -B -m app.product.experiment --source synthetic` (karar yolunu etkilemez) |
+
+## Uygulama ve yükseltme kontrolleri
+
+- **Kurulum** — Eski şema önce listede güncelleme gerektirdi. SQLite ve PostgreSQL üzerinde `0016_usage_provenance` sürümünden `0018_worker_state` sürümüne geçiş denendi. PostgreSQL’de eksik bir şirket şeması diğer iki mağazanın bulunmasını engellemedi. [Güncelleme kılavuzu](UPGRADE.md)
+- **İşlem tekrarı** — Dört farklı kaynak sürümde oluşturulan 24 dosya okuma isteği tekrarlandığında ilk işlem kimlikleri korundu ve kullanım sayıları değişmedi. [Uyumluluk ve bütçe testleri](../tests/test_gateway_consistency.py)
+- **MCP** — Yerel FastMCP ile asenkron standart giriş ve çıkış, oturumlu HTTP, JSON ve olay akışı yanıtları doğrulandı. Yazmanın sonucu belli olmadığında sistem otomatik tekrar yapmadı. [Taşıma testleri](../tests/test_mcp_transports.py)
+- **Panel** — İki geçici şirkette kurulum, genel bakış ve 24 saatlik karar filtreleri denendi. 32 işlem içinden 7 engel ve 1 belirsiz sonuç doğru listelendi. 375 piksel genişlikte bölüm seçimi, mobil menü ve açık/koyu tema kontrol edildi.
+- **Gerçek model** — Yerel Gemma 4 12B ile normal, yalıtılmış ve harici Node.js akışları geçti. Model araç seçti. Yazma metnini betik sağladı ve ayrı inceleyici hesabını betik kullandı. Ayrı Türkçe sipariş seçkisinde 60 durum isteği doğru eşleşti ve kapsam dışındaki 40 örnekte sipariş aracı seçilmedi. Aynı örnekler geliştirmede kullanıldığı için bu sonuç bağımsız başarı tahmini sayılmaz.
 
 ## Yeni doğrulanan güvenlik duvarı ve sertleştirme kapsamı
 
@@ -39,21 +53,39 @@ Eski demo ve Kıyı Kahve / iyzico katmanları çekirdekten tamamen kaldırılm�
 
 ### Zorunlu Windows yalıtımı
 
-Windows x64, Python 3.11 ve Node.js 26 ile [işletim sistemi testleri](../tests/test_windows_box.py) ve [ajan testleri](../tests/test_isolated_agent.py) birlikte çalıştırıldı. Bu 24 test, yukarıdaki 241 teste dahildir.
+Windows x64, Python 3.11 ve Node.js 26 ile [işletim sistemi testleri](../tests/test_windows_box.py) ve [ajan testleri](../tests/test_isolated_agent.py) birlikte çalıştırıldı. Bu 26 test, yukarıdaki yerel pakete dahildir.
 
 - Doğrudan Node işlemleriyle sınandı. Süreç izinli dosyayı okudu. Çalışma dizinine yazamadı, dışarıdaki deneme dosyasını okuyamadı veya değiştiremedi ve yanında dosya oluşturamadı. Ajan anahtarı sürecin ortamına aktarılmadı.
 - Süreç, erişebildiği bir deneme programını başlatamadı. Açık bir yerel TCP portuna bağlanma girişimi de erişim reddiyle sonuçlandı.
 - Windows kimliği veya alt süreç ilkesi doğrulanamadığında işlem başlamadı. Erişilebilen veya eksik deneme dosyası geçerli bir yalıtım kanıtı sayılmadı. Zaman aşımında işlem sonlandırıldı. Normal sürece geçiş ve araç çağrısı yapılmadı.
 - Denemeler başlatıcının yönettiği Node sürecini ve JavaScript betiğini kapsar. Bilgisayardaki tüm uygulamaların denetlenmesi ve bağımsız güvenlik incelemesi kapsam dışındadır.
 
+### Tek panelde bağlantı yönetimi
+
+[Edge testi](../checks/local_panel.cjs) ayrı bir tarayıcı profili açar. [Test uygulaması](../checks/local_panel.py) ağda port açmadan geçici SQLite veritabanı, iki geçici proje ve örnek süreç bilgisi kullanır. Windows klasör seçicisinin yerini test klasörleri alır. İki kapsama kurulum, çakışma uyarısı, iptal, kaldırma ve mobil görünüm kontrol edilir. Test imzalı örnek istek gönderir ve ekranda otomatik yenilemeyi bekler. Gerçek istemcilerin kanca yüklemesini ayrıca sınayın.
+
+Windows'ta Edge, Node.js ve projenin Python ortamı gerekir. İsteğe bağlı tarayıcı testini proje kökünden çalıştırın. `--timeout` gerçek 60 saniyelik beklemeyi de sınar. Daha kısa deneme için bu seçeneği atlayabilirsiniz.
+
+```powershell
+npm install --no-save --ignore-scripts --prefix .local/panel-test playwright-core@1.66.1
+$env:NODE_PATH = (Resolve-Path .local/panel-test/node_modules).Path
+node checks/local_panel.cjs --timeout
+```
+
+### İstemcilerin kendi işlem öncesi denetimleri
+
+- **Codex CLI** yerel Gemma'nın seçtiği üç sabit araçtan birini çalıştırdı. Denetimsiz durumda test yazıcısı `proof.txt` oluşturdu. Denetimli durumda aynı istek dosya oluşturmadan reddedildi. Yetkili okumada rastgele not hem araç sonucunda hem model yanıtında görüldü. Yerleşik `apply_patch`, bulut modeli ve Codex masaüstünün diğer araçları bu denemenin kapsamı dışında.
+- **Antigravity** masaüstünde `write_file` ve `run_command` istekleri ön denetimde durdu. İlk denemede istemcinin eklediği `toolSummary` açıklaması boş parametreli okumayı engelledi. Düzeltme ve yeni bir projede tekrar sonrasında modelin döndürdüğü kod geçici notla eşleşti. `guard.request_action` kuralı eklendikten sonra ikinci çağrı reddedildi. Veritabanında doğru ajan ve atama için tek bir `SUCCESS` işi kaldı.
+- [Tekrar adımları](LOCAL_AGENTS.md) geçici yapılandırma kullanır. Uygulamanın ön denetime bildirmediği işlemler ve bilgisayardaki tüm ajanların zorunlu denetimi bu sonuçlarla doğrulanamaz. Bu görevler elle başlatılır. Otomatik test sayısına dahil değildir.
+
 ### Harici programlar
 
-[Windows süreç testleri](../tests/test_windows_external.py) ve [protokol testleri](../tests/test_external_agent.py) birlikte 37 test ekler. Önceki 23 testle birlikte toplam 60 yalıtım ve ajan testi geçti.
+[Windows süreç testleri](../tests/test_windows_external.py) ve [protokol testleri](../tests/test_external_agent.py) birlikte 37 test ekler. Önceki 26 testle birlikte toplam 63 yalıtım ve ajan testi geçti.
 
 - Harici Node.js süreci deneme dosyasını okuyamadı veya değiştiremedi. Yanında dosya oluşturamadı, başka bir program başlatamadı ve yerel TCP portuna bağlanamadı. Geçici erişim kodu ve ajan anahtarı sürece aktarılmadı.
 - Geçersiz yol, bağlantı, dosya özeti uyuşmazlığı, fazla çıktı, yanlış seçim, iptal edilen yetki ve başarısız yalıtım denemelerinde araç çalıştırılmadı.
 - [Node.js](../external/file_agent.cjs) ve [derlenmiş C#](../external/FileAgent.cs) örnekleriyle ayrı ayrı Gemma 4 12B ve MCP provası yapıldı. Önce aynı deneme dosyasına doğrudan erişim reddedildi. Yetkili okuma, kapsam dışı görevi atlama, DLP, ayrı test hesabı onayı, tek yürütme, yetki iptali ve sürüm kaydı doğrulandı. `Harici-Ajan.bat` ile başlatılan C# programı da aynı okuma görevini tamamladı.
-- Codex CLI 0.169.0 ve Claude Code 2.1.296 yalıtılmış sürüm sorgusuna yanıt verdi. Codex uygulama sunucusu açılmadı. Yalnızca geçici AppContainer profilinde yapılan ikinci tanılama denemesinde sunucu, bilgisayar adı sorgusunda (`GetComputerNameExW`) hata vererek durdu. Windows izinleri genişletilmedi. İki ürün için tam görev yürütme doğrulanmadı.
+- Codex CLI 0.169.0 ve Claude Code 2.1.296 yalıtılmış sürüm sorgusuna yanıt verdi. Codex uygulama sunucusu açılmadı. Yalnızca geçici AppContainer profilinde yapılan ikinci tanılama denemesinde sunucu, bilgisayar adı sorgusunda (`GetComputerNameExW`) hata vererek durdu. Windows izinleri genişletilmedi. İki ürün için AppContainer içinde tam görev yürütme doğrulanmadı.
 
 ## Tekrarlanabilir komutlar
 
@@ -63,6 +95,8 @@ npm.cmd ci --ignore-scripts --prefix isolated
 .\Harici-Ajan.bat --check
 .\.venv\Scripts\python.exe -B -m pytest -q -p no:cacheprovider tests/test_windows_box.py tests/test_isolated_agent.py tests/test_windows_external.py tests/test_external_agent.py
 .\AgentGate-Kontrol.bat
+.\.venv\Scripts\python.exe -B -m checks.turkish
+.\.venv\Scripts\python.exe -B -m checks.agent_live
 .\.venv\Scripts\python.exe -B -m checks.agent_live --isolated
 .\.venv\Scripts\python.exe -B -m checks.agent_live --external
 .\Pilot-Kontrol.bat
@@ -83,6 +117,8 @@ npm.cmd ci --ignore-scripts --prefix isolated
 Yedek yeni bir dosyaya açıldığında tüm işlem kayıtları eşleşti, kurulum duraklatılmış başladı ve eski oturum `401` ile reddedildi.
 
 ## Açık doğrulamalar
+
+Bu ölçümler tek bir Windows geliştirme ortamında alındı. Kullanılan veri, dış servisler ve eşzamanlılık değiştikçe sonuçlar da değişir. Gerçek ortamda gecikme hedefleri ve anomali eşikleri ayrıca ölçülmelidir.
 
 - Uzaktaki GitHub Actions (`verify.yml`) koşularının izlenmesi ve kurumun kimlik sağlayıcısıyla gerçek OIDC oturum açma / canlı WooCommerce sorgusu.
 - Gerçek upstream MCP sunucusuyla uçtan uca üretim ortamı pilotu ve bağımsız güvenlik incelemesi.

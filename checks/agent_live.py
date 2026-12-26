@@ -30,7 +30,7 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def provision(stack, password):
+def provision(stack, password, *, read_only=False):
     def browser(name, role=None):
         client = stack.enter_context(
             httpx.Client(
@@ -66,13 +66,15 @@ def provision(stack, password):
     base = f"agents/{agent}/"
     key = manager.post(base + "rotate", json={}).raise_for_status().json()["key"]
     grants = {}
-    for tool in ("files.read", "files.update"):
+    tools = ("files.read",) if read_only else ("files.read", "files.update")
+    for tool in tools:
         response = manager.post(
             "grants", json={"agent": agent, "tool": tool, "resource": "notlar.txt"}
         )
         grants[tool] = response.raise_for_status().json()["id"]
+    scope = {"assignment": grants["files.read"]} if read_only else {"all_grants": True}
     token = (
-        worker.post(base + "delegate", json={"all_grants": True})
+        worker.post(base + "delegate", json=scope)
         .raise_for_status()
         .json()["token"]
     )

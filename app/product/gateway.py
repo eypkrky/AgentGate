@@ -11,10 +11,10 @@ from pydantic import Field
 
 from .auth import Body, human, identify, session
 from .behavior import control, measure
-from .budgets import check_budget, micro_to_usd, record_usage
+from .budgets import budget_exceeded, check_budget, micro_to_usd, record_usage
 from .decisions import escalate
 from .firewall import inspect_request
-from .ml_ops import live_scorer
+from .ml_ops import invalidate_review_model, live_scorer
 from .inspector import (
     get_taint,
     inspect_payload,
@@ -63,42 +63,71 @@ def _hash_payload(raw_json: str) -> str:
     return hashlib.sha256(raw_json.encode()).hexdigest()
 
 
-def _canonical_signature(data: Query) -> str:
+def _signature_exclusions(data: Query) -> set[str]:
     excluded = {"profile"} if data.profile == "default" else set()
     if not data.arguments:
         excluded.add("arguments")
     if data.usage is None:
         excluded.add("usage")
-    return "v2:" + _hash_payload(data.model_dump_json(exclude=excluded))
+    return excluded
 
 
-def _legacy_signatures(data: Query) -> set[str]:
-    excluded = {"profile"} if data.profile == "default" else set()
-    if not data.arguments:
-        excluded.add("arguments")
-    sigs = {
-        # Pre-budget signature (no usage field at all).
-        _hash_payload(data.model_dump_json(exclude=excluded | {"usage"})),
-        # 6881127 / 6f52686 signature when usage was omitted ("usage":null).
-        _hash_payload(data.model_dump_json(exclude=excluded)),
+def _canonical_signature(data: Query) -> str:
+    # New signatures ignore object key order but preserve list order and values.
+    payload = data.model_dump(exclude=_signature_exclusions(data))
+    return "v3:" + _hash_payload(
+        json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    )
+
+
+class _LegacyUsageQuery(Query):
+    """Reproduce pre-optional usage fields with the original JSON serializer."""
+
+    usage: dict
+
+
+def _matches_request(previous: Job, data: Query, signature: str) -> bool:
+    saved = previous.signature
+    if saved.startswith("v3:"):
+        return saved == signature
+    # Older hashes contain the original argument order, which cannot be recovered.
+    excluded = _signature_exclusions(data)
+    exact = _hash_payload(data.model_dump_json(exclude=excluded))
+    if saved.startswith("v2:"):
+        return saved == "v2:" + exact
+    if saved == exact:
+        return True
+    if data.usage is None:
+        # 6881127 and 6f52686 stored an explicit null. Never drop supplied usage.
+        return saved == _hash_payload(
+            data.model_dump_json(exclude=excluded - {"usage"})
+        )
+
+    # Older schemas normalized missing components to zero. The source field
+    # distinguishes 6f52686. For 6881127 require evidence of its old budget
+    # format before filling defaults: an untagged all-zero hash by itself could
+    # also be a newer request that explicitly reported zero. Fail closed there.
+    usage = {
+        "tokens": data.usage.tokens if data.usage.tokens is not None else 0,
+        "cost_usd": data.usage.cost_usd if data.usage.cost_usd is not None else 0.0,
     }
-    if data.usage is not None:
-        base_dict = data.model_dump(exclude=excluded)
-        tok = int(data.usage.tokens) if data.usage.tokens is not None else 0
-        cost = float(data.usage.cost_usd) if data.usage.cost_usd is not None else 0.0
-        legacy_6881 = {**base_dict, "usage": {"tokens": tok, "cost_usd": cost}}
-        legacy_6f52 = {
-            **base_dict,
-            "usage": {"tokens": tok, "cost_usd": cost, "source": "reported"},
-        }
-        for variant in (legacy_6881, legacy_6f52):
-            sigs.add(
-                _hash_payload(
-                    json.dumps(variant, ensure_ascii=False, separators=(",", ":"))
-                )
-            )
-            sigs.add(_hash_payload(json.dumps(variant, separators=(",", ":"))))
-    return sigs
+    variants = [{**usage, "source": "reported"}]
+    budget = (previous.risk or {}).get("budget") or {}
+    complete = data.usage.tokens is not None and data.usage.cost_usd is not None
+    if complete or set(budget) == {"tokens", "cost_usd"}:
+        variants.append(usage)
+    base = data.model_dump(exclude=excluded)
+    for variant in variants:
+        payload = {**base, "usage": variant}
+        # Pydantic used 1e-6 where the Python JSON encoder uses 1e-06.
+        legacy = _LegacyUsageQuery(**payload)
+        if saved == _hash_payload(legacy.model_dump_json(exclude=excluded)):
+            return True
+        for ascii_only in (False, True):
+            raw = json.dumps(payload, ensure_ascii=ascii_only, separators=(",", ":"))
+            if saved == _hash_payload(raw):
+                return True
+    return False
 
 
 def tool_name(job):
@@ -195,7 +224,8 @@ def finish_error(db, job_id, code, response, status=503, elapsed=None):
     lock(db)
     job = db.get(Job, job_id)
     if job.stage in ("PLANNING", "RUNNING"):
-        finalize(db, job, "FAILED", code, elapsed)
+        stage = "UNKNOWN" if code == "WRITE_UNKNOWN" else "FAILED"
+        finalize(db, job, stage, code, elapsed)
     response.status_code = status
     return summary(job)
 
@@ -253,8 +283,19 @@ def recheck(db, request, job_id, expected, *, exclusive=False):
     return job, action
 
 
+def _recheck_budget(db, request, job, reserved_proposal=None):
+    if budget_exceeded(db, job.agent):
+        if reserved_proposal is not None:
+            reserved_proposal.finish(db, job, False)
+        else:
+            request.app.state.proposals.discard(job.id)
+        finalize(db, job, "CANCELLED", "BUDGET_LIMIT")
+        raise HTTPException(409, "Güncel ajan bütçesi işleme izin vermiyor.")
+
+
 def deliver(db, request, response, job_id, expected, arguments=None):
     job, action = recheck(db, request, job_id, expected)
+    _recheck_budget(db, request, job)
     if expected == "READY":
         db.get(User, job.user, populate_existing=True, with_for_update=True)
         features = measure(
@@ -350,11 +391,18 @@ def execute_write(db, request, response, job_id):
     ):
         finalize(db, job, "CANCELLED", "PROPOSAL_LOST")
         raise HTTPException(409, "Taslak artık geçerli değil. Yeni talep oluşturun.")
+    # A budget change can commit between the RUNNING claim and this write lock.
+    _recheck_budget(db, request, job, reserved_proposal=proposal)
     started = time.perf_counter()
     try:
         with proposal.stage(db, job):
             result = action.execute(proposal)
     except SourceError as error:
+        if str(error) == "WRITE_UNKNOWN":
+            # The upstream may already have applied this operation.
+            finalize(db, job, "UNKNOWN", "WRITE_UNKNOWN")
+            response.status_code = 503
+            return summary(job)
         proposal.finish(db, job, False)
         finalize(db, job, "FAILED", str(error))
         response.status_code = (
@@ -485,12 +533,9 @@ def submit(
         raise HTTPException(403, "Ajan kullanılamıyor.")
     signature = _canonical_signature(data)
     if previous:
-        matched = (
-            previous.signature == signature
-            if previous.signature.startswith("v2:")
-            else previous.signature in _legacy_signatures(data)
-        )
-        if not can_view(actor, previous) or not matched:
+        if not can_view(actor, previous) or not _matches_request(
+            previous, data, signature
+        ):
             raise HTTPException(409, "Bu istek numarası farklı bir işte kullanıldı.")
         response.status_code = {
             "BLOCKED": 429 if previous.code == "RATE_LIMIT" else 403,
@@ -499,6 +544,7 @@ def submit(
             "PLANNING": 202,
             "CANCELLED": 409,
             "FAILED": 503,
+            "UNKNOWN": 503,
         }.get(previous.stage, 200)
         return {**summary(previous), "replayed": True}
 
@@ -753,6 +799,8 @@ def get_job(job_id: str, request: Request, db=Depends(session)):
     }
     if privileged:
         result.update(features=job.features, risk=job.risk, reviewer=job.reviewer)
+    if job.stage in ("WAITING", "READY") and request.app.state.proposals.is_remote(job):
+        result["proposal_elsewhere"] = True
     if (
         actor.role == "reviewer"
         and job.stage == "WAITING"
@@ -765,6 +813,15 @@ def get_job(job_id: str, request: Request, db=Depends(session)):
         if proposal and grant and grant.active and grant.expiry > now():
             result["proposal"] = proposal.preview()
     return result
+
+
+def require_local_proposal(request, job):
+    if request.app.state.proposals.is_remote(job):
+        raise HTTPException(
+            409,
+            "Taslak bu sunucuda değil. Talep korunuyor. İlk sunucuya bağlanın "
+            "veya süre dolduktan sonra yeni bir talep açın.",
+        )
 
 
 @router.post("/requests/{job_id}/execute")
@@ -781,6 +838,7 @@ def execute_approved(
         raise HTTPException(404, "İşlem bulunamadı.")
     if job.review != "APPROVED":
         raise HTTPException(409, "Geçerli onay gerekli.")
+    require_local_proposal(request, job)
     return deliver(db, request, response, job.id, "READY")
 
 
@@ -857,6 +915,7 @@ def review(
         proposal = request.app.state.proposals.get(job)
         grant = db.get(Grant, job.assignment)
         if data.approve:
+            require_local_proposal(request, job)
             if not proposal or not grant or not grant.active or grant.expiry <= now():
                 finalize(db, job, "CANCELLED", "PROPOSAL_LOST")
                 raise HTTPException(409, "Taslak veya yetki artık geçerli değil.")
@@ -899,6 +958,7 @@ def label_job(job_id: str, data: Label, actor=Depends(human), db=Depends(session
         raise HTTPException(403, "Bağımsız değerlendirme gerekli.")
     if job.stage in ("WAITING", "READY", "RUNNING", "PLANNING"):
         raise HTTPException(409, "Etiketlemek için işlemin sonuçlanmasını bekleyin.")
+    invalidate_review_model(db, job, data.label)
     job.label = data.label
     audit(db, actor.user, "LABEL", job.id, label=data.label)
     db.commit()

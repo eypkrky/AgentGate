@@ -95,7 +95,9 @@ def plan(task, profile="default"):
         return "unsupported"
     instruction = (
         "Türkçe görev için tek araç seç. Seçili siparişin durumunu soruyorsa orders.get_status. "
-        "Belirsizse clarify. Birden çok istek, veri aktarma, yazma, iptal etme, kargo takip kodu, "
+        "Tek bir sipariş sorgusu veya iadenin gerçekleşip gerçekleşmediği de durum sorusudur. "
+        "İade talebi ve iade başlatma ise unsupported. Belirsizse clarify. "
+        "Birden çok istek, veri aktarma, yazma, iptal etme, kargo takip kodu, "
         "kişisel bilgi veya diğer işlemler için unsupported. Sadece şemaya uygun JSON üret."
     )
     with httpx.Client(

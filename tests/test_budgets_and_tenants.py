@@ -375,13 +375,29 @@ def test_pg_tenant_helpers_mask_userinfo_and_query_secrets(monkeypatch):
             ("tenant_beta",),
         ]
         fake_conn.execute.return_value.fetchone.side_effect = [
-            ("store_alpha",),
-            ("store_beta",),
+            ("store_alpha", "0018_worker_state"),
+            ("store_beta", "0018_worker_state"),
         ]
         found = list_tenants()
         assert [t["slug"] for t in found] == ["alpha", "beta"]
         assert [t["store"] for t in found] == ["store_alpha", "store_beta"]
         assert all("QueryLeak" not in t["display_target"] for t in found)
+
+
+def test_pg_incomplete_schema_does_not_poison_other_lookups():
+    import psycopg
+
+    with patch("psycopg.connect") as open_db:
+        conn = open_db.return_value.__enter__.return_value
+        conn.execute.return_value.fetchall.return_value = [
+            ("tenant_aaempty",), ("tenant_ready",)
+        ]
+        conn.execute.return_value.fetchone.side_effect = [
+            psycopg.errors.UndefinedTable(), ("working", "0018_worker_state")
+        ]
+        empty, ready = list_tenants(pg_url="postgresql://localhost/test")
+        assert open_db.call_args.kwargs["autocommit"] is True
+        assert not empty["ready"] and ready["ready"] and ready["store"] == "working"
 
 
 def test_isolated_multi_tenant_ui_cookies_and_size_limits(tmp_path):
@@ -457,6 +473,85 @@ def test_custom_local_tools_workspace_collision_and_nesting_rejected(tmp_path):
         }
     )
     assert TestClient(distinct).get("/health").json() == {"tenants": ["tool-a", "tool-b"]}
+
+
+def test_listing_skips_broken_store_without_hiding_other_installations(tmp_path):
+    (tmp_path / "aaempty").mkdir()
+    (tmp_path / "aaempty" / "workspace.db").touch()
+    args = dict(admin_name="manager", password=PASS, root=tmp_path)
+    assert provision_tenant("beta", store="actual", **args)["created"]
+    assert not provision_tenant("beta", store="actual", **args)["created"]
+    with pytest.raises(ValueError, match="farklı"):
+        provision_tenant("beta", store="other", **args)
+    empty, healthy = list_tenants(root=tmp_path)
+    assert empty["ready"] is False and empty["store"] is None
+    with pytest.raises(ValueError, match="eksik"):
+        create_tenant_app(empty)
+    assert healthy["ready"] and healthy["store"] == "actual"
+    db = tmp_path / "beta" / "workspace.db"
+    db.rename(db.with_suffix(".offline")).rename(db)
+
+
+def test_tenant_upgrade_is_explicit_and_preserves_accounts(tmp_path):
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import text
+
+    from app.product.tenants import migrate_tenant
+
+    folder = tmp_path / "old"
+    folder.mkdir()
+    sessions = connect("sqlite:///" + (folder / "workspace.db").as_posix())
+    engine = sessions.kw["bind"]
+    config = Config()
+    config.set_main_option("script_location", str(Path(store.__file__).parent / "migrations"))
+    try:
+        with engine.begin() as conn:
+            config.attributes["connection"] = conn
+            command.upgrade(config, "0016_usage_provenance")
+        with sessions() as db:
+            auth.bootstrap(db, "original", "oldadmin", PASS)
+        info = list_tenants(root=tmp_path)[0]
+        assert not info["ready"] and info["revision"] == "0016_usage_provenance"
+        with pytest.raises(ValueError, match="tenant-migrate"):
+            create_tenant_app(info)
+        with engine.connect() as conn:
+            assert conn.scalar(text("SELECT version_num FROM alembic_version")) == info["revision"]
+        with pytest.raises(ValueError):
+            migrate_tenant("typo", root=tmp_path)
+        assert not (tmp_path / "typo").exists()
+        migrate_tenant("old", root=tmp_path)
+        migrate_tenant("old", root=tmp_path)
+        upgraded = list_tenants(root=tmp_path)[0]
+        assert upgraded["ready"] and upgraded["store"] == "original"
+        restored = create_tenant_app(upgraded)
+        try:
+            with TestClient(restored, base_url="http://127.0.0.1:8765") as client:
+                result = client.post("/v1/login", headers={"X-AgentGate": "1"},
+                                     json={"name": "oldadmin", "password": PASS})
+                assert result.status_code == 200
+        finally:
+            restored.state.sessions.kw["bind"].dispose()
+    finally:
+        engine.dispose()
+
+
+def test_nested_tools_allowed_only_within_one_tenant(tmp_path):
+    from app.product.desktop import local_tools
+
+    args = dict(admin_name="manager", password=PASS, root=tmp_path)
+    first = provision_tenant("alpha", **args)
+    second = provision_tenant("beta", **args)
+    sub = tmp_path / "alpha" / "workspace.db.files" / "notes"
+    a = create_tenant_app(first, tools=local_tools(sub))
+    b = create_tenant_app(second, tools=local_tools(sub))
+    try:
+        assert create_multi_tenant_app({"alpha": a})
+        with pytest.raises(ValueError, match="alpha, beta"):
+            create_multi_tenant_app({"alpha": a, "beta": b})
+    finally:
+        for app in (a, b):
+            app.state.sessions.kw["bind"].dispose()
 
 
 def test_reopen_tenants_from_list_tenants_preserves_store_and_workspace(tmp_path):

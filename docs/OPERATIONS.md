@@ -8,6 +8,8 @@ Her işletme için ayrı veritabanı, ayrı sırlar ve ayrı kurulum kullan. Tes
 
 Yerel çalışma alanı veritabanı `.local/workspace.db` dosyasında tutulur. PostgreSQL veya Docker kurulumunda dosya araçlarını etkinleştirmek için `AGENTGATE_WORKSPACE_DIR` ortam değişkenini ayarlayın. Raporlama saat dilimi `AGENTGATE_TZ` ile değiştirilebilir (varsayılan `UTC+03:00`).
 
+Saat değişimi uygulanan bölgelerde `AGENTGATE_TZ=Europe/Berlin` gibi bir bölge adı kullanın. Günlük raporlar ve yedi günlük etkinlik grafiği her günün başlangıcını yerel takvime göre hesaplar. Yaz saati geçişlerinde bir gün 23 veya 25 saat sürebilir. Etkinlik API’sinde `bucket=86400` günlük gruplamayı belirtir. Gün sınırlarını `bars[].time` alanından okuyun. `local_time` aynı anı saat farkıyla gösterir. Saat dilimi değişiklikleri arşivlenmiş raporları yeniden oluşturmaz.
+
 İlk açılış ve veri kaynağı için [README](../README.md) dosyasını izle. Yetkili yönetici hesabını ilk başlatan kişi belirler. Bu yüzden kurulumu güvenilir Windows kullanıcı profili altında tamamla. Kullanıcı adı ve parola soru ekranı normaldir. Hesap oluşturulduktan sonra her açılışta yeniden sorulmamalı.
 
 Girişte ortak bir yönetici anahtarı kullanılmaz. Parolaların Argon2id özeti, oturum ve ajan anahtarlarının özeti tutulur. Tarayıcı oturumu sekiz saat sürer. Süreli ajan yetki devri beş dakika sürer. Yönetici ajanı durdurursa anahtar ve yetki devirleri geçersiz olur. Ajan yeniden açıldığında dış istemci için yeni anahtar üretilmesi gerekir.
@@ -86,6 +88,8 @@ HTTPS profilinde PostgreSQL ve kurumsal OIDC zorunlu. Güvenilir ters vekil yaln
 Uygulama açılışta ve dakikada bir yarım kalan işleri kontrol eder. Süresi geçmiş onay veya plan kapanır. Kaynağa çıkmış ve tamamlanmamış istek belirsiz olarak işaretlenir. Kendiliğinden yeniden çalıştırılmaz.
 
 `python -m app.product.manage maintain` süresi dolan oturumları ve davet kodlarını temizler. Bitişinden bir gün geçen atamaları siler. 30 günlük özellikleri azaltır ve 90 günü geçen iş ve denetim kayıtlarını siler. Bu işlem veri siler. İşletme süreleri onaylandıktan ve yedekleme kararı verildikten sonra yetkili işletim hesabıyla planlanmalı. Üretimde otomatik silme bu aşamada etkinleştirilmedi.
+
+SQLite geçişi `0017_event_sequence`, denetim tablosunu mevcut olay kimlikleri ve indeksleriyle yeniden oluşturur. Geçiş öncesi yedek alın ve tablo kopyası için yeterli boş alan sağlayın. Yeni kimlikler hem mevcut olaylardan hem de kayıtlı bildirim okuma imleçlerinden büyük olur. Bakım tüm olayları silse bile sayaç ilerlemeye devam eder. Önceki sürümde tüm olaylar silindiyse veya eski bir yedeğe döndüyseniz harici SIEM sisteminin son `after_id` değerini ayrıca karşılaştırın. Veritabanı, yalnızca dış sistemde kalan imleci bilemez.
 
 **Veri olayı** · Bağlantı ekranından erişimi durdur. Riskli ajanı ve hesabı kapat. İşlem kimliğiyle geçmişi incele. Denetim kayıtlarını koru. Mağaza anahtarının bağımsız erişimi varsa kaynak tarafında iptal et. İşletme sorumlusuyla kapsam ve bildirim süreçlerini değerlendir. Aynı sorunu test ortamında giderip doğrulamadan yeniden açma. Önceden teslim edilmiş veri geri alınamaz.
 

@@ -11,3 +11,4 @@ argon2-cffi==25.1.0
 httpx==0.29.0
 Authlib==1.10.0
 itsdangerous==2.2.0
+tzdata==2026.6; sys_platform == "win32"

@@ -13,6 +13,8 @@
 
 Bu başlatıcıdan geçmeyen uygulamalar kendi Windows izinleriyle çalışır. Python ana uygulaması, yerel model, MCP istemcisi ve AgentGate sunucusu profilin dışındadır. Windows genelinde trafik yakalama, başka oturumları izleme veya açık ajanları sonradan kısıtlama yapılmaz.
 
+Yerel Windows panelinde [otomatik uygulama takibi ve işlem öncesi bağlantı](LOCAL_AGENTS.md) da vardır. Bu ayrı modda istemcinin bildirdiği araç çağrıları kontrol edilir. Uygulamaya AppContainer uygulanmaz.
+
 ## 1. Anahtarsız kontrol
 
 64 bit Windows’ta [standart kurulumu](SETUP.md) tamamlayın. Windows izinlerini sınayan yardımcı için Node.js gerekir. Harici program yolu QuickJS paketlerini kullanmaz. PowerShell’i proje klasöründe açın.

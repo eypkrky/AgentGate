@@ -1,11 +1,15 @@
 import secrets
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
+import pytest
 from test_workspace import env as env
 from test_workspace import pending
 
-from app.product import planner
+from app.product import insights, planner
 from app.product.insights import DailyReport, day_start, generate_daily
-from app.product.store import Event, Job, now
+from app.product.manage import maintain
+from app.product.store import Event, Job, audit, now
 
 
 def test_alerts_isolated_and_dashboard_filtered(env):
@@ -104,3 +108,58 @@ def test_daily_reports_continue_after_install_event_retention(env):
         generate_daily(db, day_start(now()) + 420)
         db.commit()
         assert db.query(DailyReport).count() == 7
+
+
+def test_alert_and_export_cursors_survive_full_retention(env):
+    with env.sessions() as db:
+        audit(db, "system", "PAUSED", "old")
+        db.commit()
+    path = "/v1/insights/alerts"
+    mark = env.admin.get(path).json()["items"][0]["id"]
+    assert env.admin.post("/v1/insights/ack", json={"cursor": mark}).status_code == 200
+    with env.sessions() as db:
+        db.query(Event).update({"created": now() - 91 * 86400})
+        db.commit()
+        maintain(db)
+        assert db.query(Event).count() == 0
+        audit(db, "system", "PAUSED", "new")
+        db.commit()
+
+    alerts = env.admin.get(path, params={"after": mark}).json()
+    assert alerts["unread"] == 1
+    assert alerts["items"][0]["id"] > mark
+    event = env.admin.get("/v1/audit/export", params={"after_id": mark}).json()
+    assert event["ref"] == "new"
+    assert event["id"] == alerts["items"][0]["id"]
+
+
+@pytest.mark.parametrize(("month", "day", "duration"), [(3, 29, 23), (10, 25, 25)])
+def test_local_daily_and_activity_boundaries_across_dst(
+    env, monkeypatch, month, day, duration
+):
+    monkeypatch.setenv("AGENTGATE_TZ", "Europe/Berlin")
+    midnight = datetime(2026, month, day, tzinfo=ZoneInfo("Europe/Berlin"))
+    following = midnight + timedelta(days=1)
+    start, end = int(midnight.timestamp()), int(following.timestamp())
+    monkeypatch.setattr(insights, "now", lambda: end + 600)
+    jobs = [env.run().json()["id"] for _ in range(4)]
+    with env.sessions() as db:
+        db.query(Event).filter_by(kind="INSTALL").update({"created": start - 86400})
+        for job_id, created in zip(jobs, [start - 1, start, end - 1, end], strict=True):
+            db.get(Job, job_id).created = created
+        for _ in range(2):
+            generate_daily(db, end + 600)
+            db.commit()
+        assert db.query(DailyReport).count() == 2
+        snapshot = db.get(DailyReport, midnight.date().isoformat()).payload
+        assert snapshot["from"] == start and snapshot["until"] == end
+        assert end - start == duration * 3600
+        assert snapshot["requests"] == 2
+
+    activity = env.admin.get("/v1/insights/activity?hours=72").json()
+    bars = activity["bars"]
+    assert [b["time"] for b in bars] == [start - 86400, start, end]
+    assert [b["local_time"] for b in bars[1:]] == [
+        dt.isoformat(timespec="minutes") for dt in (midnight, following)
+    ]
+    assert [b["ALLOW"] for b in bars] == [1, 2, 1]

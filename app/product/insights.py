@@ -3,7 +3,9 @@
 import json
 import os
 import re
-from datetime import datetime, timedelta, timezone
+from bisect import bisect_right
+from datetime import datetime, time, timedelta, timezone
+from itertools import pairwise
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -73,12 +75,21 @@ def supervisor(actor=Depends(human)):
     return actor
 
 
+def _day_boundaries(t, count, tz):
+    """Local midnights ending with today's, including 23/25-hour days."""
+    today = datetime.fromtimestamp(t, tz).date()
+    # Two dates can map to the same instant if the zone skipped an entire day.
+    return sorted(
+        {
+            int(datetime.combine(today - timedelta(days=i), time.min, tz).timestamp())
+            for i in range(count)
+        }
+    )
+
+
 def day_start(t):
     tz, _ = configured_tz()
-    local = datetime.fromtimestamp(t, tz).replace(
-        hour=0, minute=0, second=0, microsecond=0
-    )
-    return int(local.timestamp())
+    return _day_boundaries(t, 1, tz)[0]
 
 
 def day_name(t):
@@ -115,28 +126,24 @@ def report(db, start, end):
 
 def generate_daily(db, t):
     # Allow outstanding five-minute reviews to expire before freezing the snapshot.
-    current = day_start(t - 360)
+    tz, _ = configured_tz()
+    boundaries = _day_boundaries(t - 360, 8, tz)
     first = db.query(func.min(Event.created)).filter(Event.kind == "INSTALL").scalar()
-    if first is None:
-        # The original audit event can age out while the installation remains active.
-        if db.get(Installation, 1) is None:
-            return
-        first = current - 7 * DAY
+    # The original audit event can age out while the installation remains active.
+    if first is None and db.get(Installation, 1) is None:
+        return
     days = {
         r[0]
         for r in db.query(DailyReport.day).filter(
-            DailyReport.day >= day_name(current - 7 * DAY)
+            DailyReport.day >= day_name(boundaries[0])
         )
     }
-    for i in range(1, 8):
-        start = current - i * DAY
+    for start, end in pairwise(boundaries):
+        if first is not None and end <= first:
+            continue
         key = day_name(start)
-        if start < day_start(first):
-            break
         if key not in days:
-            db.add(
-                DailyReport(day=key, created=t, payload=report(db, start, start + DAY))
-            )
+            db.add(DailyReport(day=key, created=t, payload=report(db, start, end)))
 
 
 @router.get("/insights/reports")
@@ -218,21 +225,29 @@ def activity(
     db=Depends(session),
 ):
     t = now()
+    tz, tz_label = configured_tz()
     bucket = 3600 if hours <= 24 else DAY
-    base = day_start(t)
-    start = (
-        (t // bucket - hours * 3600 // bucket + 1) * bucket
-        if bucket == 3600
-        else base - ((hours - 1) // 24) * DAY
-    )
+    if bucket == 3600:
+        start = (t // bucket - hours + 1) * bucket
+        boundaries = range(start, t + 1, bucket)
+    else:
+        boundaries = _day_boundaries(t, (hours + 23) // 24, tz)
+        start = boundaries[0]
     q = db.query(Job).filter(Job.created >= start, Job.created <= t)
     if agent:
         q = q.filter(Job.agent == agent)
     if user:
         q = q.filter(Job.user == user)
     bars = [
-        {"time": i, "ALLOW": 0, "BLOCK": 0, "MONITOR": 0, "APPROVAL": 0}
-        for i in range(start, t + 1, bucket)
+        {
+            "time": i,
+            "local_time": datetime.fromtimestamp(i, tz).isoformat(timespec="minutes"),
+            "ALLOW": 0,
+            "BLOCK": 0,
+            "MONITOR": 0,
+            "APPROVAL": 0,
+        }
+        for i in boundaries
     ]
     if bucket == 3600:
         groups = q.with_entities(
@@ -244,7 +259,7 @@ def activity(
                 bars[idx][decision] = total
     else:
         for created, decision in q.with_entities(Job.created, Job.decision):
-            idx = (created - start) // bucket
+            idx = bisect_right(boundaries, created) - 1
             if 0 <= idx < len(bars):
                 bars[idx][decision] += 1
     counts = (
@@ -268,6 +283,8 @@ def activity(
         "people": people,
         "jobs": [summary(j) for j in latest],
         "current": t,
+        "current_local": datetime.fromtimestamp(t, tz).isoformat(timespec="minutes"),
+        "timezone": tz_label,
         "paused": db.get(Installation, 1).paused,
         "reasons": dict(
             q.with_entities(Job.code, func.count()).group_by(Job.code).all()

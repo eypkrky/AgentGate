@@ -3,6 +3,7 @@
 import os
 import secrets
 from pathlib import Path
+from threading import Lock
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
@@ -95,6 +96,9 @@ def create_app(
     )
     app.state.proposals = Proposals()
     app.state.ml_model = None
+    app.state.ml_model_lock = Lock()
+    app.state.ml_revision = None
+    app.state.ml_retry_after = 0.0
     app.state.planner = plan or planner.plan
     app.state.dummy = auth.hasher.hash(secrets.token_urlsafe(40))
     tool_dirs = sorted(

@@ -197,3 +197,34 @@ def test_ml_model_warm_reloads_on_lifespan_startup(env):
     assert enabled.status_code == 200, enabled.text
     assert enabled.json()["model_loaded"] is True
     assert enabled.json()["live_scoring_active"] is True
+
+    # A second worker has a separate model cache. It must pick up activation
+    # and retraining even when two settings updates share the same second.
+    from test_workspace import BASE
+
+    peer = create_app(env.sessions, Orders(env.app.state.source.store, {}))
+    other = TestClient(peer, base_url=BASE, cookies=env.admin.cookies)
+    assert other.get("/v1/ml/status").json()["live_scoring_active"]
+    previous = peer.state.ml_model
+    assert other.get("/v1/ml/status").json()["model_loaded"]
+    assert peer.state.ml_model is previous
+    off = env.admin.post(
+        "/v1/ml/settings", json={"monitor_enabled": False, "threshold": 0.6}
+    )
+    assert not off.json()["live_scoring_active"]
+    assert not other.get("/v1/ml/status").json()["live_scoring_active"]
+    env.admin.post("/v1/ml/settings", json={"monitor_enabled": True, "threshold": 0.6})
+    with env.sessions() as db:
+        live_scorer(peer, db, _base_features())
+    assert peer.state.ml_model is not None and peer.state.ml_model is not previous
+    previous = peer.state.ml_model
+    auditor = env.create("qa-auditor", "auditor")[1]
+    with env.sessions() as db:
+        job_id = db.query(Job.id).filter_by(label="EXPECTED").first()[0]
+    changed = auditor.post(f"/v1/requests/{job_id}/label", json={"label": "UNSURE"})
+    assert changed.status_code == 200
+    assert other.get("/v1/ml/status").json()["live_scoring_active"]
+    assert peer.state.ml_model is not previous
+    assert env.admin.get("/v1/ml/status").json()["live_scoring_active"]
+    assert env.app.state.ml_revision == peer.state.ml_revision
+    other.close()

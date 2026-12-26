@@ -1,16 +1,24 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentgate"
 version = "0.6.0"
-description = "AI Agent Firewall, 4-Eyes approval console, DLP/injection guard, and Python SDK"
+description = "Policy checks, human approval and audit trails for AI agent tool calls over REST and MCP."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["ai-agents", "mcp", "human-in-the-loop", "access-control", "audit-log"]
 requires-python = ">=3.11"
 dependencies = [
     "httpx>=0.27",
 ]
+
+[project.urls]
+Repository = "https://github.com/eypkrky/AgentGate"
+Documentation = "https://github.com/eypkrky/AgentGate#readme"
+Issues = "https://github.com/eypkrky/AgentGate/issues"
 
 [project.optional-dependencies]
 server = [
@@ -24,6 +32,7 @@ server = [
     "argon2-cffi>=23.1",
     "Authlib>=1.3",
     "itsdangerous>=2.2",
+    "tzdata>=2024.1; sys_platform == 'win32'",
 ]
 mcp = [
     "mcp>=1.0",
@@ -33,6 +42,7 @@ ml = [
 ]
 dev = [
     "pytest>=8.0",
+    "httpx2>=2.16.2",
     "ruff>=0.6",
 ]
 
@@ -40,4 +50,4 @@ dev = [
 include = ["agentgate_sdk*", "app*"]
 
 [tool.setuptools.package-data]
-"app.product" = ["web/*", "migrations/*", "migrations/versions/*"]
+"app.product" = ["web/*", "migrations/*", "migrations/versions/*", "guard.cmd"]

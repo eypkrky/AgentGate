@@ -52,6 +52,8 @@ Komutlar AgentGate sunucusunun Python sürümünü veya platform kodunu gösteri
 
 ### Sürüm geçmişi ve geri alma
 
+Birden çok klasöre bağlı araçlarda arşivler ayrı tutulur. Listede görünen kaynak aracı ve dosya adını birlikte kontrol edin. Onaylı yazmalar birden çok sunucuda çalıştırılıyorsa [taslak sahipliği ve yönlendirme](UPGRADE.md) adımlarını uygulayın.
+
 1. Yerel panelde yönetici hesabıyla **Sürüm geçmişi** bölümünü açın. İsterseniz dosyanın tam adını yazıp **Filtrele** seçeneğini kullanın.
 2. **Güncel** satırı diskteki son sürümü gösterir. Eski satırda **Karşılaştır** seçeneğiyle iki metni inceleyin. Dosya adıyla birlikte sürüm numarasını, zamanı ve satır sonlarını kontrol edin.
 3. Örneğin v3 açıkken **v2 sürümüne dön** düğmesine basarsanız v2’nin tam içeriği v4 olarak kaydedilir. v3 de saklanır. Dönüşü geri almak için v3’ü seçip aynı adımları uygulayın.

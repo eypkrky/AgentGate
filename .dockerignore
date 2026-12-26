@@ -9,4 +9,10 @@
 **/*.env
 **/*.csv
 **/*.pem
+**/*.key
+**/*.pfx
+**/*.p12
+**/*.sqlite*
+**/*.db-*
+**/.env.*
 **/node_modules

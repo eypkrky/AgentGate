@@ -29,6 +29,7 @@ const brand = '<div class="brand"><span class="brandMark">'+mark+'</span><span>A
 const pill = (code,label) => '<span class="pill '+esc(code)+'">'+esc(label||status[code]||code)+'</span>'
 const button = (action,label,id="",cls="ghost") => '<button type="button" class="'+cls+'" data-act="'+action+'" data-id="'+esc(id)+'">'+esc(label)+'</button>'
 Object.assign(status,{ROLLBACK_STARTED:"Sürüme dönüş başladı",ROLLBACK_BLOCKED:"Sürüme dönüş durduruldu",
+  LOCAL_CONNECTION:"Yerel bağlantı değişti",
   FILE_ROLLED_BACK:"Önceki sürüme dönüldü",VERSION_RECONCILED:"Yarım kalan sürüm kontrol edildi",FILE_VERSION:"Dosya sürümü kaydedildi",FILE_QUARANTINED:"Dosya karantinaya taşındı",FILE_RESTORED:"Dosya geri yüklendi",RESTORE_BLOCKED:"Geri yükleme durduruldu",RESTORE_STARTED:"Geri yükleme başladı",RESTORE_RECONCILED:"Yarım kalan geri yükleme kontrol edildi"})
 Object.assign(messages,{
   VERSION_UNAVAILABLE:"Sürüm arşivi doğrulanamadı.",VERSION_MODIFIED:"Sürüm kopyası değişmiş.",VERSION_UNSAFE:"Sürüm klasörü güvenli değil.",
@@ -95,6 +96,7 @@ async function api(path,data,headers={}){
   return body
 }
 function reset(){
+  resetWatch()
   versionFilter=""
   clearPrivate()
   state=null
@@ -126,7 +128,7 @@ function overview(){
     ["Toplam istek",Object.values(counts).reduce((a,b)=>a+b,0),"neutral"],
     ["Tamamlandı",counts.SUCCESS||0,"ok"],
     ["Engellendi",counts.BLOCKED||0,"bad"],
-    ["Bekleyen",state.pending.length,"warn"]
+    ["Açık talepler",state.pending_total??state.pending.length,"warn"]
   ]
   return '<div class="metrics">'+metrics.map(([title,n,tone])=>'<div class="metric"><span class="metricLabel"><span class="dot dot-'+tone+'"></span>'+title+'</span><strong class="metricValue">'+n+'</strong></div>').join("")+'</div>'
 }
@@ -135,9 +137,43 @@ function jobs(rows){
     fmt(j.created),'<code>'+esc(j.tool)+'</code><small class="toolRef">'+esc(j.id.slice(0,8))+'</small>',person(j.user),pill(j.decision),pill(j.stage),
     button("detail","İncele",j.id)]))
 }
+function setupGuide(){
+  if(state.user.role!=="admin"||!state.tools?.length)return ""
+  const ready=role=>state.users.filter(u=>u.active&&!u.pending&&u.role===role)
+  const owners=new Set(ready("support").map(u=>u.id))
+  const agents=new Set(state.agents.filter(a=>a.active&&owners.has(a.owner)&&a.expiry>Date.now()/1000).map(a=>a.id))
+  const granted=state.grants.some(g=>agents.has(g.agent)&&state.tools.some(t=>t.name===g.tool))
+  const steps=[
+    [owners.size,"Çalışan","team","Bir destek hesabı davet edin. Hesap etkinleştirilince bu adım tamamlanır."],
+    [agents.size,"Ajan","agents","Etkin bir destek hesabına süresi geçmemiş bir ajan bağlayın."],
+    [granted,"Araç yetkisi","tools","Ajan için bir araç seçin ve yalnızca gereken kaynağa süreli erişim verin."],
+    [ready("reviewer").length,"Onay sorumlusu","team","Onay gerektiren işler için farklı bir kişiyi onay sorumlusu olarak davet edin."]
+  ]
+  const next=steps.find(s=>!s[0])
+  if(!next)return ""
+  const done=steps.filter(s=>s[0]).length
+  return '<section class="setupGuide" aria-label="Ajan kurulumu"><div class="setupTop"><div>'+
+    '<small>Ajan kurulumu · '+done+' / '+steps.length+'</small><h2>'+["Destek hesabını hazırlayın","İlk ajanı bağlayın","Erişim kapsamını belirleyin","Onay akışını hazırlayın"][steps.indexOf(next)]+'</h2>'+
+    '<p>'+next[3]+'</p></div>'+button("go",pages[next[2]][0]+" →",next[2],"setupLink")+'</div>'+
+    '<ol>'+steps.map(([ok,label,target],i)=>'<li><button type="button" data-act="go" data-id="'+target+'" class="setupStep '+(ok?"done":steps[i]===next?"active":"")+'">'+
+      '<span aria-hidden="true">'+(ok?"✓":i+1)+'</span>'+(ok?'<span class="visuallyHidden">Tamamlandı </span>':"")+label+'</button></li>').join("")+'</ol></section>'
+}
+function decisionSummary(){
+  const counts=state.decisions||{}
+  const total=Object.values(counts).reduce((a,b)=>a+b,0)
+  if(!total)return ""
+  const groups=[["ALLOW","İzin","ok"],["MONITOR","İzleme","blue"],["APPROVAL","Onay","warn"],["BLOCK","Engel","bad"]]
+  return block("Karar dağılımı",'<div class="decisionGrid">'+groups.map(([id,label,tone])=>{
+    const count=counts[id]||0
+    return '<button type="button" class="decisionCard '+tone+'" data-act="decisions" data-id="'+id+'"><span>'+label+' <b>'+count+'</b></span>'+
+      '<progress aria-hidden="true" max="'+total+'" value="'+count+'"></progress><small>%'+(100*count/total).toLocaleString("tr-TR",{maximumFractionDigits:1})+' · İncele →</small></button>'
+  }).join("")+'</div>',"Son 24 saatteki ilk kararlar. İlgili işlemleri görmek için bir karar seçin.")
+}
 function home(){
   const admin=state.user.role==="admin"
-  let content = overview()
+  let content = state.counts.UNKNOWN?'<div class="attention"><div><strong>'+state.counts.UNKNOWN+' işlemin sonucu belirsiz</strong><p>Yeniden göndermeden önce işlemin hedefte gerçekleşip gerçekleşmediğini kontrol edin.</p></div>'+button("unknown","Kayıtları incele")+'</div>':""
+  if(state.agent_watch)content+=watchOverview()
+  content+=setupGuide()+overview()+decisionSummary()
   if(state.tools?.length||state.grants?.length)content+=toolOverview()
   if(admin&&state.source!=="Kapalı"){
     const n=state.users.some(u=>u.role==="support" && u.active)
@@ -180,10 +216,12 @@ function formatBudget(b){
 function agents(){
   const admin=state.user.role==="admin"
   const budgetMap=Object.fromEntries((state.budgets?.items||[]).map(b=>[b.agent,b]))
-  return (admin?block("Ajan ekle",form("agent",'<div class="columns">'+field("Ad",entry("name","Destek ajanı"))+
+  const needsOwner=admin&&!state.users.some(u=>u.role==="support"&&u.active)
+  const now=Date.now()/1000
+  return (needsOwner?block("Önce bir çalışan ekleyin",button("go","Kullanıcıları aç","team"),"Ajanı bağlamak için bir destek hesabı davet edin."):admin?block("Ajan ekle",form("agent",'<div class="columns">'+field("Ad",entry("name","Destek ajanı"))+
     field("Sahip",owners("owner"))+'</div>',"Ajanı ekle"),"Her ajanın sahibini belirleyin. Araç erişimini ayrıca verin."):"")+
     block("Ajan erişimi",table(["Ajan","Sahip","Durum","24s bütçe","Bitiş","İşlem"],state.agents.map(a=>[esc(a.name),person(a.owner),
-    pill(a.active?"SUCCESS":"BLOCKED",a.active?"Aktif":"Durduruldu"),formatBudget(budgetMap[a.id]),fmt(a.expiry),
+    pill(a.active&&a.expiry>now?"SUCCESS":"BLOCKED",!a.active?"Durduruldu":a.expiry>now?"Aktif":"Süresi doldu"),formatBudget(budgetMap[a.id]),fmt(a.expiry),
     admin?button("budgetOpen","Bütçe",a.id)+(a.active?button("suspend","Durdur",a.id,"danger")+button("rotate",a.external?"Anahtarı yenile":"API anahtarı",a.id):button("resume","Aç",a.id)):
       (a.active&&a.external&&state.source!=="Kapalı"?button("delegate","Sipariş erişimi ver",a.id):"—")])))
 }
@@ -208,9 +246,10 @@ function history(){
   return block("İşlem geçmişi", form("filter",'<div class="columns">'+
     field("Karar",filter("decision",["ALLOW","MONITOR","APPROVAL","BLOCK"]))+
     field("Durum",filter("stage",["SUCCESS","WAITING","READY","BLOCKED","CANCELLED","REJECTED","FAILED","UNKNOWN","EXPIRED"]))+'</div>'+
+    field("Dönem",'<select name="hours">'+[["","Tüm geçmiş"],["24","Son 24 saat"],["168","Son 7 gün"],["720","Son 30 gün"]].map(([v,title])=>'<option value="'+v+'" '+(v===params.get("hours")?"selected":"")+'>'+title+'</option>').join("")+'</select>')+
     field("İşlem kimliğinin ilk 8 veya daha fazla karakteri",'<input name="identifier" pattern="[a-f0-9]{8,32}" value="'+esc(params.get("identifier"))+'">'),"Filtrele")+
     button("clear","Filtreleri temizle","","link")+jobs(state.jobs)+'<div class="row">'+(offset?button("back","← Önceki"):"")+
-    '<small>Sayfa '+(offset/30+1)+'</small>'+(state.jobs.length===30?button("more","Sonraki →"):"")+'</div>')
+    '<small>Sayfa '+(offset/30+1)+'</small>'+(state.has_more?button("more","Sonraki →"):"")+'</div>')
 }
 function audit(){
   const exportLinks=["admin","auditor"].includes(state.user.role)?'<a href="'+apiBase+'/v1/audit/export?format=jsonl&limit=5000" download class="btnLink">SIEM JSONL · ilk 5.000</a><a href="'+apiBase+'/v1/audit/export?format=cef&limit=5000" download class="btnLink">SIEM CEF · ilk 5.000</a>':""
@@ -239,18 +278,20 @@ function health(){
 }
 const pages = {ml:["ML & Anomali",mlPanel],firewall:["Güvenlik duvarı",firewallPanel],tools:["Araç yetkileri",toolPanel],metrics:["Analiz",()=>'<div id="liveActivity">'+metrics()+'</div>'],alerts:["Bildirimler",()=>'<div id="liveFeed">'+alertsPage()+'</div>'],reports:["Raporlar",reportsPage],health:["Sistem sağlığı",health],home:["Genel bakış",home],inbox:["Onay kutusu",()=>block("Açık talepler",jobs(state.pending))],
   versions:["Sürüm geçmişi",versionPanel],quarantine:["Karantina",quarantinePanel],history:["İşlemler",history],team:["Kullanıcılar",team],agents:["Ajanlar",agents],assign:["Atamalar",assignments],
+  computer:["Bu bilgisayar",computerPanel],
   policies:["Politikalar",policies],source:["Bağlantı",source],audit:["Denetim",audit]}
 const routes={admin:["home","firewall","history","team","agents","assign","policies","source","health","audit"],
   support:["home","history","agents"],reviewer:["home","inbox","firewall","history","audit"],auditor:["home","firewall","history","audit"]}
 const navGroups = [
   ["Operasyon",["home","inbox","tools","history"]],
   ["Güvenlik",["firewall","policies","versions","quarantine"]],
-  ["Gözlem",["metrics","alerts","reports","ml"]],
+  ["Gözlem",["computer","metrics","alerts","reports","ml"]],
   ["Yönetim",["agents","team","assign","source","health","audit"]]
 ]
 function render(){
   const role=state.user.role
   const links=[...routes[role]]
+  if(state.agent_watch)links.push("computer")
   if(state.tools?.length||state.grants?.length)links.splice(1,0,"tools")
   if(state.source==="Kapalı"&&links.includes("assign"))links.splice(links.indexOf("assign"),1)
   if(role!=="support")links.splice(2,0,"metrics","alerts","reports","ml")
@@ -264,13 +305,18 @@ function render(){
       active.map(id=>button("go",pages[id][0],id,id===view?"current":"navBtn")).join("")+'</div>'
   }).join("")
   const initial=(state.user.name||"?").slice(0,1).toUpperCase()
+  const mobileNav='<div class="mobileNav"><label for="sectionNav">Bölüm</label><select id="sectionNav">'+navGroups.map(([label,ids])=>{
+    const options=ids.filter(id=>links.includes(id)).map(id=>'<option value="'+id+'" '+(view===id?"selected":"")+'>'+esc(pages[id][0])+'</option>').join("")
+    return options?'<optgroup label="'+esc(label)+'">'+options+'</optgroup>':""
+  }).join("")+'</select></div>'
   const stateChip='<span class="sysChip '+(state.paused?"bad":"ok")+'"><span class="dot dot-'+(state.paused?"bad":"ok")+'"></span>'+(state.paused?"Duraklatıldı":"Etkin")+'</span>'
   $("shell").innerHTML='<div class="layout"><a class="skip" href="#main">İçeriğe geç</a><aside><div class="sideHead">'+brand+stateChip+'</div><nav aria-label="Ana menü">'+grouped+
-    '</nav><div class="profile"><span class="avatar" aria-hidden="true">'+esc(initial)+'</span><div class="profileMeta"><strong>'+esc(state.user.name)+'</strong><small>'+roles[role]+'</small></div>'+button("logout","Çıkış","","ghost")+'</div></aside><main id="main" tabindex="-1">'+
-    '<div class="top"><div><span class="crumb">'+esc(state.store)+' / '+esc(state.source==="Kapalı"?"yerel çalışma alanı":state.source)+'</span><h1 tabindex="-1">'+pages[view][0]+'</h1></div><div class="row">'+theme()+button("refresh","Yenile","","ghost")+'</div></div>'+
+    '</nav>'+mobileNav+'<div class="profile"><span class="avatar" aria-hidden="true">'+esc(initial)+'</span><div class="profileMeta"><strong>'+esc(state.user.name)+'</strong><small>'+roles[role]+'</small></div>'+button("logout","Çıkış","","ghost")+'</div></aside><main id="main" tabindex="-1">'+
+    '<div class="top"><div><span class="crumb">'+esc(state.store)+' / '+esc(state.source==="Kapalı"?"yerel çalışma alanı":state.source)+'</span><h1 tabindex="-1">'+pages[view][0]+'</h1></div><div class="row">'+theme()+(view==="computer"?button("watchScan","Şimdi tara"):button("refresh","Yenile","","ghost"))+'</div></div>'+
     (state.paused?'<p class="alert">İşletme erişimi durduruldu.</p>':state.source==="Kapalı"&&!state.tools?.length&&state.user.role==="admin"?'<p class="alert">Veri kaynağı henüz bağlı değil.</p>':"")+
-    (view==="home"?'<p class="viewNote">Son 24 saatlik özet · açık talepler canlı listelenir.</p>':"")+pages[view][1]()+'</main></div>'
+    (view==="home"?'<p class="viewNote">Son 24 saat · Yalnızca AgentGate üzerinden geçen istekler gösterilir.</p>':"")+pages[view][1]()+'</main></div>'
   badge()
+  $("sectionNav").onchange=e=>busy(()=>act("go",e.target.value))
   const selected=document.querySelector("nav .current")
   selected?.setAttribute("aria-current","page")
   if(selected&&selected.parentElement.parentElement.scrollWidth>selected.parentElement.parentElement.clientWidth){
@@ -280,6 +326,7 @@ function render(){
 }
 async function refresh(){
   state=await api("state?offset="+offset+(view==="history"?filters:""))
+  if(state.agent_watch&&["","home","computer"].includes(view))state.localAgents=await fetchWatch()
   if(view==="firewall"&&state.user.role!=="support"){
     state.fwRules=await api("firewall/rules")
     state.fwTaints=await api("firewall/taints")
@@ -336,6 +383,9 @@ function describe(job){
     html+='<p>'+person(job.user)+' · '+esc(job.tool)+' · '+fmt(job.expires)+' son</p>'
     if(job.reviewer)html+='<p>İnceleme sorumlusu · '+person(job.reviewer)+'</p>'
     if(job.expires<=Date.now()/1000)html+=empty("Süresi doldu.")
+    else if(job.proposal_elsewhere && (state.user.role==="reviewer"||job.user===state.user.id)){
+      html+=empty("Taslak bu sunucuda değil. Talep korundu. İlk sunucuya bağlanın veya süre dolunca yeni bir talep açın.")
+    }
     else if(job.stage==="WAITING" && state.user.role==="admin"){
       const people=state.users.filter(u=>u.active&&!u.pending&&u.role==="reviewer")
       html+=people.length?form("reviewOwner",field("İncelemeyi ata",select("reviewer",people.map(p=>option(p.id,p.name)).join(""))),"Sorumluyu kaydet"):empty("Önce bir onay sorumlusu davet edin.")
@@ -366,6 +416,7 @@ function describe(job){
 let filters=""
 let draft=null, viewing=null
 async function act(action,id){
+  if(action.startsWith("watch"))return watchAction(action,id)
   if(action.startsWith("fw"))return firewallAction(action,id)
   if(action.startsWith("ml")||action.startsWith("wh"))return opsAction(action,id)
   if(action.startsWith("version"))return versionAction(action,id)
@@ -393,6 +444,10 @@ async function act(action,id){
   }
   if(action==="inviteMode"){inviteMode=!inviteMode;login();$("login").elements.name.focus();return}
   if(action==="logout"){await api("logout",{});return reset()}
+  if(action==="unknown"||action==="decisions"){
+    filters="&hours=24&"+(action==="unknown"?"stage=UNKNOWN":"decision="+encodeURIComponent(id))
+    return act("go","history")
+  }
   if(action==="go"){offset=0;view=id;await refresh();document.querySelector("main h1")?.focus();return}
   if(action==="refresh")return refresh()
   if(action==="clear"){filters="";offset=0;return refresh()}

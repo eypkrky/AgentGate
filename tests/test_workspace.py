@@ -102,6 +102,33 @@ def env(tmp_path, monkeypatch):
             root.dispose()
 
 
+def test_dashboard_totals_scope_time_filters_and_exact_page_end(env):
+    first = env.run().json()["id"]
+    with env.sessions() as db:
+        job = db.get(Job, first)
+        for i in range(30):
+            db.add(Job(
+                user=job.user, agent=job.agent, assignment=job.assignment,
+                generation=job.generation, session=job.session, target=job.target,
+                request_key=f"history-{i}", signature="test", policy=job.policy,
+                created=now() - (90000 if i == 0 else 60),
+                decision="APPROVAL", stage="SUCCESS", code="PERMITTED",
+            ))
+        db.commit()
+    all_rows = env.staff.get("/v1/state").json()
+    assert all_rows["has_more"] and len(all_rows["jobs"]) == 30
+    today = env.staff.get("/v1/state?hours=24").json()
+    assert not today["has_more"] and len(today["jobs"]) == 30
+    assert today["decisions"]["APPROVAL"] == 29
+    assert today["counts"]["SUCCESS"] == 30
+    filtered = env.staff.get("/v1/state?decision=APPROVAL&hours=24").json()
+    assert len(filtered["jobs"]) == 29
+    assert filtered["decisions"] == today["decisions"]
+    other = env.create("otherstaff", "support")[1].get("/v1/state").json()
+    assert other["decisions"] == {} and not other["jobs"]
+    assert env.staff.get("/v1/state?hours=0").status_code == 422
+
+
 def test_private_state_and_origin(env):
     assert env.browser().get("/v1/state").status_code == 401
     assert (
@@ -679,7 +706,7 @@ def test_upgrade_0001_preserves_existing_data(tmp_path):
         with engine.connect() as conn:
             assert (
                 conn.scalar(text("SELECT version_num FROM alembic_version"))
-                == "0016_usage_provenance"
+                == "0018_worker_state"
             )
             assert conn.execute(
                 text("SELECT store, paused FROM installation")

@@ -163,6 +163,7 @@ class Job(Base):
     session = Column(String, nullable=False)
     request_key = Column(String(64), nullable=False)
     signature = Column(String, nullable=False)
+    proposal_owner = Column(String(32))
     assignment = Column(String, nullable=False)
     target = Column(String, nullable=False)
     created = Column(Integer, nullable=False, default=now, index=True)
@@ -229,6 +230,7 @@ class SessionTaint(Base):
 
 class MlSetting(Base):
     __tablename__ = "ml_settings"
+    model_revision = Column(Integer, nullable=False, default=0, server_default="0")
     id = Column(Integer, primary_key=True)
     monitor_enabled = Column(Boolean, nullable=False, default=False)
     threshold = Column(Float, nullable=False, default=0.65)
@@ -297,6 +299,7 @@ WEBHOOK_KINDS = frozenset(
 
 class Event(Base):
     __tablename__ = "audit_events"
+    __table_args__ = {"sqlite_autoincrement": True}
     id = Column(Integer, primary_key=True)
     actor = Column(String, nullable=False)
     kind = Column(String, nullable=False)

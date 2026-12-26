@@ -1,11 +1,32 @@
 """Optional local llama.cpp process. Never download weights or replace an existing server."""
 
+import json
 import os
 import socket
 import subprocess
 from pathlib import Path
 
 from .planner import MODEL_URL
+
+LOCAL_PATHS = Path(__file__).resolve().parents[2] / ".local" / "model-paths.json"
+
+
+def _model_paths():
+    """Explicit environment settings override this checkout's optional local paths."""
+    try:
+        settings = json.loads(LOCAL_PATHS.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        settings = {}
+    if not isinstance(settings, dict):
+        settings = {}
+    server = os.getenv("AGENTGATE_LLAMA_SERVER", settings.get("server"))
+    model = os.getenv("AGENTGATE_GGUF", settings.get("model"))
+    if not all(
+        isinstance(p, str) and "\0" not in p and Path(p).is_absolute()
+        for p in (server, model)
+    ):
+        return None
+    return Path(server), Path(model)
 
 
 def start_local():
@@ -14,11 +35,10 @@ def start_local():
         or os.getenv("AGENTGATE_AUTOSTART_MODEL", "1") != "1"
     ):
         return None
-    folder = Path.home() / "OneDrive/Belgeler/Dersler/Gemma4-abliterated"
-    server = Path(os.getenv("AGENTGATE_LLAMA_SERVER", folder / "llama-server.exe"))
-    model = Path(
-        os.getenv("AGENTGATE_GGUF", folder / "gemma-4-12b-abliterated-IQ4_XS.gguf")
-    )
+    paths = _model_paths()
+    if not paths:
+        return None
+    server, model = paths
     if not server.is_file() or not model.is_file():
         return None
     try:

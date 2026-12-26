@@ -1,11 +1,13 @@
 """Single-tenant administration. All access changes invalidate queued work."""
 
+from pathlib import Path
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import Field
 from sqlalchemy import func
 
+from .agent_watch import local_watch
 from .decisions import ORDER
 from .security import generate_api_key, hash_api_key
 
@@ -306,7 +308,7 @@ RESTORE_ERRORS = {
 }
 
 
-def close_file_grants(db, actor_id, config, name):
+def close_file_grants(db, actor_id, config, name, *, registry=None, restored_root=None):
     match = same_file_name(Grant.resource, name)
     grants = (
         db.query(Grant)
@@ -320,12 +322,31 @@ def close_file_grants(db, actor_id, config, name):
         )
         .all()
     )
+    revoked = 0
     for grant in grants:
+        # Preserve a same-name grant only when it is still bound to a known
+        # different directory. Unknown or stale bindings are always revoked.
+        if registry is not None and restored_root:
+            action = registry.bind(
+                grant.tool, grant.store, grant.resource, grant.review
+            )
+            if action and action.target == grant.target and action.tool.root_dir:
+                root, other = Path(restored_root), Path(action.tool.root_dir)
+                try:
+                    if (
+                        root.is_absolute()
+                        and other.is_absolute()
+                        and not root.samefile(other)
+                    ):
+                        continue
+                except OSError:
+                    pass
         grant.active = False
+        revoked += 1
         db.query(Login).filter_by(grant_id=grant.id).delete()
         cancel(db, actor_id, "GRANT_REVOKED", Job.assignment == grant.id)
         audit(db, actor_id, "GRANT_REVOKED", grant.id, reason="FILE_RESTORED")
-    return len(grants)
+    return revoked
 
 
 def reconcile_restores(db, config, registry):
@@ -502,6 +523,7 @@ def state(
     before: int | None = None,
     stage: str | None = Query(None, pattern="^[A-Z_]{2,24}$"),
     decision: Literal["ALLOW", "MONITOR", "APPROVAL", "BLOCK"] | None = None,
+    hours: int | None = Query(None, ge=1, le=24 * 90),
     identifier: str | None = Query(None, pattern="^[a-f0-9]{8,32}$"),
     offset: int = Query(0, ge=0, le=100000),
     actor=Depends(human),
@@ -523,6 +545,8 @@ def state(
         registry = request.app.state.registry
         if actor.role == "admin":
             data["folder_name"] = getattr(request.app.state, "folder_name", None)
+            if local_watch(request) is not None:
+                data["agent_watch"] = True
             data["versions_enabled"] = archive_for(registry) is not None
             data["quarantine_enabled"] = isinstance(
                 registry.tools.get("files.delete"), DeleteTool
@@ -601,30 +625,37 @@ def state(
         ]
     if before:
         jobs = jobs.filter(Job.created <= before)
-    data["pending"] = [
-        summary(job)
-        for job in jobs.filter(
-            Job.stage.in_(("WAITING", "READY")), Job.created > now() - 300
-        )
-        .order_by(Job.created)
-        .limit(80)
-    ]
-    data["counts"] = dict(
-        jobs.with_entities(Job.stage, func.count())
-        .filter(Job.created >= now() - 86400)
-        .group_by(Job.stage)
-        .all()
+    current = now()
+    pending = jobs.filter(
+        Job.stage.in_(("WAITING", "READY")), Job.created > current - 300
     )
+    data["pending"] = [summary(job) for job in pending.order_by(Job.created).limit(80)]
+    data["pending_total"] = (
+        pending.count() if len(data["pending"]) == 80 else len(data["pending"])
+    )
+    # A decision and a final stage describe different parts of the same request.
+    # Aggregate both using the caller's scope, independent of history pagination.
+    grouped = (
+        jobs.with_entities(Job.stage, Job.decision, func.count())
+        .filter(Job.created >= current - 86400)
+        .group_by(Job.stage, Job.decision)
+    )
+    stages, decisions = {}, {}
+    for stage_name, action, total in grouped:
+        stages[stage_name] = stages.get(stage_name, 0) + total
+        decisions[action] = decisions.get(action, 0) + total
+    data["counts"], data["decisions"] = stages, decisions
+    if hours is not None:
+        jobs = jobs.filter(Job.created >= current - hours * 3600)
     if stage:
         jobs = jobs.filter(Job.stage == stage)
     if decision:
         jobs = jobs.filter(Job.decision == decision)
     if identifier:
         jobs = jobs.filter(Job.id.startswith(identifier))
-    data["jobs"] = [
-        summary(job)
-        for job in jobs.order_by(Job.created.desc(), Job.id.desc())
-        .offset(offset)
-        .limit(30)
-    ]
+    page = (
+        jobs.order_by(Job.created.desc(), Job.id.desc()).offset(offset).limit(31).all()
+    )
+    data["jobs"] = [summary(job) for job in page[:30]]
+    data["has_more"] = len(page) > 30
     return data

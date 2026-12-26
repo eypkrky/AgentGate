@@ -226,8 +226,16 @@ class VersionedTool(Tool):
     archive: VersionArchive
 
 
+def archive_tools(registry) -> dict[str, VersionedTool]:
+    """One representative tool per active archive, regardless of registry order."""
+    return {
+        tool.archive.scope: tool
+        for tool in sorted(registry.tools.values(), key=lambda item: item.name)
+        if isinstance(tool, VersionedTool)
+    }
+
+
 def archive_for(registry):
-    for tool in registry.tools.values():
-        if isinstance(tool, VersionedTool):
-            return tool.archive
-    return None
+    """Backwards-compatible availability check for the admin panel."""
+    tool = next(iter(archive_tools(registry).values()), None)
+    return tool.archive if tool else None

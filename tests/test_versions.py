@@ -256,6 +256,87 @@ def restart(e):
     sweep(e.sessions, e.app.state.proposals, e.app.state.registry)
 
 
+@pytest.fixture
+def split_archives(updater, tmp_path):
+    from app.product.desktop import text_creator, text_updater
+    from app.product.tools import Registry
+
+    e = updater
+    e.path = tmp_path / "separate" / e.file.name
+    e.app.state.registry = Registry(
+        [text_creator(e.path.parent), e.reader, text_updater(e.folder)]
+    )
+    e.g = grant(e, "files.create", e.path.name)
+    e.read = grant(e, "files.read", e.file.name)
+    e.before = e.file.read_bytes()
+    write(e, "separate file", create=True)
+    write(e, "updated file")
+    return e
+
+
+def test_distinct_archives_with_same_name_have_independent_heads(split_archives):
+    from app.product.tools import Registry
+
+    e = split_archives
+    created, base, updated = rows(e)
+    path = "/v1/versions"
+    listing = e.admin.get(path, params={"name": e.file.name})
+    assert listing.json()["total"] == 3
+    assert e.path.parent.name not in listing.text
+    assert created.scope not in listing.text and base.scope not in listing.text
+    assert [
+        (item["archive_tool"], item["status"]) for item in listing.json()["items"]
+    ] == [
+        ("files.update", "CURRENT"),
+        ("files.update", "AVAILABLE"),
+        ("files.create", "CURRENT"),
+    ]
+    e.app.state.registry = Registry(reversed(list(e.app.state.registry.tools.values())))
+    detail = e.admin.get(path + "/" + base.id).json()
+    assert detail["preview"]["before"] == "updated file"
+    assert detail["archive_tool"] == "files.update"
+    assert detail["current_id"] == updated.id
+    assert undo(e.admin, base, created).status_code == 409
+    restored = undo(e.admin, base, updated)
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["archive_tool"] == "files.update"
+    assert restored.json()["revoked"] == 2
+    assert e.path.read_text(encoding="utf-8") == "separate file"
+    assert e.file.read_bytes() == e.before
+    with e.sessions() as db:
+        assert db.get(Grant, e.g).active
+        assert not db.get(Grant, e.update).active and not db.get(Grant, e.read).active
+    e.app.state.registry = Registry([e.app.state.registry.tools["files.create"]])
+    assert e.admin.get(path).json()["total"] == 1
+    assert e.admin.get(path + "/" + base.id).status_code == 404
+
+
+def test_secondary_archive_reconciles_rollback_and_revokes_stale_grants(split_archives):
+    from app.product.desktop import text_reader
+    from app.product.tools import Registry
+
+    e = split_archives
+    created, base, updated = rows(e)
+    with patch("app.product.version_api.close_file_grants", side_effect=RuntimeError):
+        with pytest.raises(RuntimeError):
+            undo(e.admin, base, updated)
+    assert len(rows(e, "PENDING")) == 1
+    # A stale reader grant must not survive just because the reader now points elsewhere.
+    tools = e.app.state.registry.tools
+    e.app.state.registry = Registry(
+        [tools["files.create"], text_reader(e.path.parent), tools["files.update"]]
+    )
+    restart(e)
+    restart(e)
+    assert not rows(e, "PENDING")
+    assert len(rows(e)) == 4 and rows(e)[-1].scope == base.scope != created.scope
+    assert e.file.read_bytes() == e.before
+    assert e.path.read_text(encoding="utf-8") == "separate file"
+    with e.sessions() as db:
+        assert db.get(Grant, e.g).active
+        assert not db.get(Grant, e.update).active and not db.get(Grant, e.read).active
+
+
 def test_interrupted_update_is_reconciled_without_replaying(updater):
     e = updater
     job = change(e, "published").json()["id"]
@@ -274,6 +355,32 @@ def test_interrupted_update_is_reconciled_without_replaying(updater):
         assert db.get(Job, job).stage == "UNKNOWN"
     assert execute(e, job).status_code == 409
     assert undo(e.admin, *rows(e)).status_code == 200
+
+
+def test_second_worker_leaves_active_claim_and_recovers_stale_write(updater):
+    from app.product.proposals import APPROVAL_TTL, Proposals
+    from app.product.recovery import sweep
+
+    e = updater
+    job = change(e, "published").json()["id"]
+    assert approve(e, job).status_code == 200
+    with patch.object(VersionArchive, "finish", side_effect=RuntimeError("interrupted")):
+        with pytest.raises(RuntimeError):
+            execute(e, job)
+    peer = Proposals()
+    with patch("app.product.desktop.os.replace", side_effect=AssertionError):
+        sweep(e.sessions, peer, e.app.state.registry)
+        assert rows(e, "PENDING") and not rows(e)
+        with e.sessions() as db:
+            current = db.get(Job, job)
+            assert current.stage == "RUNNING"
+            current.created = now() - APPROVAL_TTL - 1
+            db.commit()
+        sweep(e.sessions, peer, e.app.state.registry, periodic=True)
+        assert not rows(e, "PENDING") and len(rows(e)) == 2
+        with e.sessions() as db:
+            assert db.get(Job, job).stage == "UNKNOWN"
+        assert e.file.read_bytes() == b"published"
 
 
 @pytest.mark.parametrize("published", [True, False])

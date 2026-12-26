@@ -1,18 +1,184 @@
-"""Read-only operating metrics. Exposes no model or connection credentials."""
+"""Operating metrics and local-only agent controls."""
 
+import hmac
 import json
 import math
 from statistics import median
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import Field
 from sqlalchemy import func
+from sqlalchemy.exc import SQLAlchemyError
 
-from .auth import admin, human, session
+from .agent_connections import ConnectionIssue
+from .agent_watch import local_watch
+from .auth import Body, admin, human, session
+from .firewall import evaluate_rules
+from .guard_hook import BRIDGE, CATEGORIES, CLIENTS, read_key, signature
 from .source import Orders
-from .store import Event, Job, audit, lock, now
+from .store import Event, Installation, Job, audit, lock, now
 
 router = APIRouter(prefix="/v1")
+
+
+def _inventory(request, actor, scope, refresh=False):
+    watch = local_watch(request)
+    if watch is None:
+        raise HTTPException(404, "Yerel ajan takibi kullanılamıyor.")
+    if refresh:
+        watch.sample(refresh=True)
+    result = watch.status(actor.digest)
+    panel = getattr(request.app.state, "agent_connections", None)
+    if panel:
+        try:
+            result["connections"] = panel.status(actor.digest, scope)
+        except ConnectionIssue as exc:
+            raise HTTPException(409, str(exc)) from None
+    return result
+
+
+def _connections(request):
+    panel = getattr(request.app.state, "agent_connections", None)
+    if not local_watch(request) or not panel:
+        raise HTTPException(404, "Yerel bağlantı yönetimi kapalı.")
+    return panel
+
+
+SCOPE = r"^(user|[0-9a-f]{32})$"
+
+
+@router.get("/local-agents")
+def local_agents(
+    request: Request, scope: str = Query("user", pattern=SCOPE), actor=Depends(admin)
+):
+    return _inventory(request, actor, scope)
+
+
+@router.post("/local-agents/scan")
+def scan_agents(
+    request: Request,
+    scope: str = Query("user", pattern=SCOPE),
+    actor=Depends(admin),
+    db=Depends(session),
+):
+    db.rollback()
+    return _inventory(request, actor, scope, refresh=True)
+
+
+@router.post("/local-agents/project")
+def select_project(request: Request, actor=Depends(admin), db=Depends(session)):
+    panel = _connections(request)
+    # A native chooser can stay open for a while. Do not hold the database write lock.
+    db.rollback()
+    try:
+        return {"scope": panel.select(actor.digest)}
+    except ConnectionIssue as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
+LocalClient = Literal["codex", "claude", "antigravity"]
+
+
+class Observation(Body):
+    client: LocalClient | None
+
+
+@router.post("/local-agents/observe")
+def observe_connection(request: Request, data: Observation, actor=Depends(admin)):
+    watch = local_watch(request)
+    if not watch or not watch.key_path:
+        raise HTTPException(404, "Yerel takip kapalı.")
+    return {"observation": watch.observe(actor.digest, data.client)}
+
+
+class ConnectionPreview(Body):
+    scope: str = Field(pattern=SCOPE)
+    client: LocalClient
+    action: Literal["install", "pair", "remove", "show"]
+
+
+class ConnectionApply(Body):
+    token: str = Field(pattern=r"^[a-f0-9]{32}$")
+    confirmed: Literal[True]
+
+
+@router.post("/local-agents/preview")
+def preview_connection(request: Request, data: ConnectionPreview, actor=Depends(admin)):
+    try:
+        return _connections(request).preview(
+            actor.digest, data.scope, data.client, data.action
+        )
+    except ConnectionIssue as exc:
+        raise HTTPException(409, str(exc)) from None
+
+
+@router.post("/local-agents/apply")
+def apply_connection(
+    request: Request, data: ConnectionApply, actor=Depends(admin), db=Depends(session)
+):
+    try:
+        result = _connections(request).apply(actor.digest, data.token)
+    except ConnectionIssue as exc:
+        raise HTTPException(409, str(exc)) from None
+    # Applying a file change is not part of the database transaction.
+    try:
+        audit(
+            db,
+            actor.user,
+            "LOCAL_CONNECTION",
+            result["client"],
+            action=result["action"],
+            scope=result["scope"],
+        )
+        db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        return dict(result, audit_saved=False)
+    return dict(result, audit_saved=True)
+
+
+class GuardInput(Body):
+    client: str = Field(max_length=20)
+    category: str = Field(max_length=20)
+    nonce: str = Field(pattern=r"^[0-9a-f]{32}$")
+
+
+@router.post("/local-agents/check")
+def guard_check(request: Request, data: GuardInput, db=Depends(session)):
+    """Authenticated preflight only. This route has no ability to execute a tool."""
+    watch = local_watch(request)
+    if not watch or not watch.key_path:
+        raise HTTPException(404, "Yerel takip kapalı.")
+    client, category, nonce = data.client, data.category, data.nonce
+    if client not in CLIENTS or category not in CATEGORIES:
+        raise HTTPException(422, "Geçersiz istemci veya araç.")
+    try:
+        key = read_key(watch.key_path)
+    except (OSError, ValueError):
+        raise HTTPException(403, "Yerel bağlantı kurulamadı.") from None
+    proof = request.headers.get("x-guard", "")
+    if not proof.isascii() or not hmac.compare_digest(
+        signature(key, "request", client, category, nonce), proof
+    ):
+        raise HTTPException(403, "Yerel bağlantı kurulamadı.")
+    decision = "block"
+    if category in BRIDGE and not db.get(Installation, 1).paused:
+        rule = evaluate_rules(
+            db,
+            tool=f"guard.{category}",
+            resource=client,
+            agent_id=None,
+            tainted=False,
+        )
+        if rule.control is None or rule.control.action in ("ALLOW", "MONITOR"):
+            decision = "pass"
+    if not watch.record(client, category, decision, nonce):
+        raise HTTPException(409, "Yinelenen kontrol.")
+    return {
+        "decision": decision,
+        "proof": signature(key, "reply", client, category, nonce, decision),
+    }
 
 
 @router.get("/operations")

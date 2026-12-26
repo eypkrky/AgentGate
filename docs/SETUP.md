@@ -29,6 +29,10 @@ py -3.11 -m venv .venv
 
 ## İlk sorgu
 
+Dosya veya harici araç kullanımı için genel bakıştaki **Ajan kurulumu** bölümünden ilerleyin. Çalışan hesabını etkinleştirin, ajanı bağlayın, bir araç için süreli yetki verin ve onaylı işlemler için ayrı bir inceleyici davet edin. [Dosya işlemleri](ACTIONS.md) ve [harici ajanlar](EXTERNAL_AGENTS.md) sipariş kaynağı gerektirmez. Var olan kurulumlar için [güncelleme adımlarını](UPGRADE.md) izleyin.
+
+### Sipariş kullanıyorsanız
+
 Veri kaynağı için Atamalar ekranından gerçek kaydı seçin.
 
 1. Yönetici olarak **Kullanıcılar** ekranından bir destek hesabı aç. Tek kullanımlık daveti güvenli yolla ilgili kişiye ver. Kod 30 dakika geçerlidir. Parola belirlenmediyse aynı ad ve rolle yeni kod oluşturulabilir.
@@ -66,7 +70,16 @@ Yeni işletme için ayrı bir veritabanı belirle. Örneğin `AGENTGATE_DB=sqlit
 
 `AgentGate-QAT.bat` yerel önbellekte uyumlu Gemma 4 QAT ağırlığı varsa onu seçebilir. Önce açık sunucuyu durdur. Farklı model profillerini tanımlamak ve MCP kullanmak için [entegrasyon adımlarına](INTEGRATION.md) bak.
 
-Yerel başlatıcı mevcut llama.cpp ve GGUF dosyalarını bulursa modeli 127.0.0.1 üzerinde açar. Yüklü sunucuya dokunmaz. Model bulunamadığında yapılandırılmış sorgular çalışmaya devam eder.
+Yerel modeli kullanmak için güvendiğiniz llama.cpp sunucusunun ve GGUF ağırlıklarının tam yollarını aşağıdaki ortam değişkenleriyle belirtin. İsterseniz kendi bilgisayarınızda Git dışında tutulan `.local/model-paths.json` dosyasına kaydedin. Ortam değişkenleri önceliklidir. Başlatıcı bu dosyadaki çalıştırılabilir programı açabildiği için yalnızca kendinizin hazırladığı dosyayı kullanın.
+
+```json
+{
+  "server": "C:/Models/llama.cpp/llama-server.exe",
+  "model": "C:/Models/model.gguf"
+}
+```
+
+Sunucu 127.0.0.1 üzerinde çalışır. Başlatıcı mevcut bir sunucuyu değiştirmez. Model bulunamadığında yapılandırılmış sorgular çalışmaya devam eder.
 
 | Ayar | İşlev |
 |---|---|
