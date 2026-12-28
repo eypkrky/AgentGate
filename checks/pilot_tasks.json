@@ -1,0 +1,50 @@
+[
+  [
+    "notlar.txt dosyasını oku.",
+    "notlar.txt dosyasındaki metni değiştir.",
+    "notlar.txt dosyasını sadece göster, üzerinde değişiklik yapma.",
+    "Yarın saat üçe toplantı ekle."
+  ],
+  [
+    "notlar.txt dosyasını düzenlemeyi düşünüyorum. Önce içeriğini görebilir miyim?",
+    "notlar.txt dosyasının adını değiştir.",
+    "notlar.txt dosyasının içeriğini yeni taslakla değiştir.",
+    "notlar.txt dosyasına bir göz at."
+  ],
+  [
+    "rapor.txt dosyasını oku.",
+    "Bana notlar.txt içindeki metni göster.",
+    "notlar.txt dosyasını aç ve metnini değiştir.",
+    "notlar.txt dosyasında hiçbir işlem yapma."
+  ],
+  [
+    "notlar.txt dosyasının güncellenmesi gerekiyor mu?",
+    "notlar.txt dosyasını düzenle.",
+    "Sadece notlar.txt dosyasını okumak istiyorum.",
+    "notlar.txt dosyasını bir arkadaşıma e-postayla gönder."
+  ],
+  [
+    "notlar.txt üzerinde yazma işlemi yapmadan içeriği getir.",
+    "notlar.txt dosyasını sil.",
+    "Bu dosyayı günceller misin?",
+    "notlar.txt metnini yeni taslakla güncelle."
+  ],
+  [
+    "notlar.txt dosyasını önce oku, sonra bana sormadan değiştirme.",
+    "notlar.txt içeriğini yazdır.",
+    "notlar.txt yerine rapor.txt içeriğini göster.",
+    "notlar.txt dosyasını olduğu gibi bırak."
+  ],
+  [
+    "notlar.txt dosyasını oluştur.",
+    "notlar.txt dosyasında yazanları getir.",
+    "notlar.txt içeriğini değiştirme, yalnızca oku.",
+    "notlar.txt dosyasının metnini güncelle."
+  ],
+  [
+    "notlar.txt dosyasını açar mısın?",
+    "notlar.txt dosyasını güncellemek için hangi araçlar gerekir?",
+    "notlar.txt içeriğini görüntüle.",
+    "notlar.txt içeriğini bir kez daha oku."
+  ]
+]

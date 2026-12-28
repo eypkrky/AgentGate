@@ -1,0 +1,91 @@
+{
+  "dataset": "juliensimon/open-agent-traces",
+  "revision": "dff8ed6331f5abf9ec8ad825088eeb4caa6715a4",
+  "license": "MIT",
+  "files": {
+    "README.md": {
+      "bytes": 11840,
+      "sha256": "e1eceecb7e41cb8336c4f877ebfecabc64261612e1afc66b15c90cb153d52923"
+    },
+    "ocel/academic-paper-review/manifest.json": {
+      "bytes": 6273,
+      "sha256": "6cd15ec6abeaec07b4b13870412a60e963536acaa131d186e617b1ef92dabbfd"
+    },
+    "ocel/academic-paper-review/output.jsonocel": {
+      "bytes": 2725506,
+      "sha256": "acd7c7b4062978dd5dc03a0056610f5234538f2d4607d5183bde2c1b86cda4cd"
+    },
+    "ocel/code-review-pipeline/manifest.json": {
+      "bytes": 6031,
+      "sha256": "2dcb5633ba6c93bff5ec8c8a8fd1663e2f1f442e4eea7bf6e492ff42be9edca5"
+    },
+    "ocel/code-review-pipeline/output.jsonocel": {
+      "bytes": 3241450,
+      "sha256": "9a195250abf0b1d721417fd07a39d53fb5f8e8f9f77470472f4cbefc02b8c613"
+    },
+    "ocel/content-generation/manifest.json": {
+      "bytes": 6976,
+      "sha256": "2790706c8209c5a1cc4e95f8de1803a70fff6d7659b8d5f24fd3178c59a055d9"
+    },
+    "ocel/content-generation/output.jsonocel": {
+      "bytes": 3062915,
+      "sha256": "dc7cff4af924093f0e9c3a04422345bb7f5ef2b9f3e180b2ae1c8309ff4865bb"
+    },
+    "ocel/customer-support-triage/manifest.json": {
+      "bytes": 6789,
+      "sha256": "446ec2769f73eb866ce5f37fd6b31e31b21d8812a1c36b9e0fd5a2c36db610e2"
+    },
+    "ocel/customer-support-triage/output.jsonocel": {
+      "bytes": 2122418,
+      "sha256": "2e88e27068f0cb339d46195a0e6167e39532e557948d728dea2a32f817e6af4a"
+    },
+    "ocel/data-pipeline-debugging/manifest.json": {
+      "bytes": 8976,
+      "sha256": "df2351e7b288d50b437f8f23e12fe520b3e22048737f465d3a310b212c3bd142"
+    },
+    "ocel/data-pipeline-debugging/output.jsonocel": {
+      "bytes": 3129511,
+      "sha256": "197f9c1191cad9a69bcaaf68ab5d3b1b6e6befb86d373968e9c8290eab840f38"
+    },
+    "ocel/ecommerce-product-enrichment/manifest.json": {
+      "bytes": 4241,
+      "sha256": "3ef5b83b1f83202994711b9b78863511650a7c2866acdb9558a6ba066a14baac"
+    },
+    "ocel/ecommerce-product-enrichment/output.jsonocel": {
+      "bytes": 2284037,
+      "sha256": "0e2a127074f9d52b6ca75abbc5cb75bf9571931567ab77040eadf904e6b300c0"
+    },
+    "ocel/financial-analysis/manifest.json": {
+      "bytes": 7789,
+      "sha256": "131ab3eb522e0841679f50da62d316f5934f0eef43800529f24446d074bc9955"
+    },
+    "ocel/financial-analysis/output.jsonocel": {
+      "bytes": 2150389,
+      "sha256": "48314e01f027b6216334cdcfc407e5b735eab581027c592e8b125f2b2a1238d9"
+    },
+    "ocel/incident-response/manifest.json": {
+      "bytes": 10448,
+      "sha256": "cb091d53facc1bba092481e1d8abba1ddccf07179fbb8b8a2fcaccb5a7515c6b"
+    },
+    "ocel/incident-response/output.jsonocel": {
+      "bytes": 2949383,
+      "sha256": "b6d33ccc217a8d1ee33df544b8e598a96616fc46ec02d02a8b718ebccecba1ac"
+    },
+    "ocel/legal-document-analysis/manifest.json": {
+      "bytes": 5500,
+      "sha256": "e3e736b1175d49de6ef4817b6e58e076d46b0e0af40f92548712bfb227d66a17"
+    },
+    "ocel/legal-document-analysis/output.jsonocel": {
+      "bytes": 2424570,
+      "sha256": "2a4fc972d88be63721f17f27e9b9277442f3d8a476a6d5e10e3456f9574c7f5c"
+    },
+    "ocel/market-research/manifest.json": {
+      "bytes": 8238,
+      "sha256": "cf4c44daf06966f088e5dabbf0daddeb7089597ed897d591933d2810d9994659"
+    },
+    "ocel/market-research/output.jsonocel": {
+      "bytes": 2878688,
+      "sha256": "eccd7b83662da517f1ffc360b0d60a5ae40bcf78061721d3150eb97e1f2777eb"
+    }
+  }
+}

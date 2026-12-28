@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>AgentGate · İnceleme bütçesi deneyi</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --paper: #f0f4f6; --ink: #122941; --mute: #526779; --line: #dbe3e9;
+  --card: #fff; --teal: #00786a; --blue: #295bc4; --rail: #e1e8ef; --tint: #e3f3ee;
+}
+* { box-sizing: border-box }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.48 "Segoe UI", sans-serif; font-variant-numeric: tabular-nums }
+main, nav { width: min(1140px,92%); margin: auto }
+nav, .row, .buttons, .brand { display: flex; align-items: center; gap: 12px }
+nav, .row { justify-content: space-between }
+nav { min-height: 72px; border-bottom: 1px solid var(--line) }
+.brand { font-size: 19px; font-weight: 700; letter-spacing: -.6px }
+.brand svg { width: 32px; height: 32px }
+.flag, .eyebrow { color: var(--teal); font-size: 12px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase }
+.flag { font-size: 11px; background: var(--tint); padding: 6px 12px; border-radius: 20px }
+h1, h2, h3, p { margin: 0 }
+h1 { font-size: clamp(28px,4.2vw,47px); line-height: 1.15; letter-spacing: -.045em; margin: 8px 0 14px }
+h2 { font-size: 22px; letter-spacing: -.03em }
+p, .note, footer, .metric span { color: var(--mute) }
+header { margin: 32px 0 24px }
+header p { font-size: 17px; max-width: 82ch }
+.toolbar, .panel { background: var(--card); border: 1px solid var(--line); border-radius: 17px }
+.toolbar { padding: 13px 20px; margin: 16px 0; flex-wrap: wrap }
+.buttons { gap: 4px; background: var(--paper); padding: 4px; border-radius: 12px }
+button, select { font: inherit; color: inherit; border-radius: 9px; cursor: pointer; min-height: 38px }
+button { background: transparent; border: 0; padding: 6px 20px; font-weight: 700 }
+button:hover, tbody tr:hover { background: var(--tint) }
+button[aria-pressed=true] { color: var(--card); background: var(--ink) }
+select { border: 1px solid var(--line); background: var(--card); padding: 6px 12px }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px }
+.panel { padding: 24px; min-width: 0; margin-bottom: 16px; box-shadow: 0 5px 12px #10223504 }
+#agentgate { --accent: var(--blue) }
+#oat { --accent: var(--teal) }
+.metric { margin: 18px 0 6px; display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap }
+.metric strong { font-size: 36px; letter-spacing: -.04em; color: var(--accent) }
+.note, .metric span, footer { font-size: 13px }
+.track { height: 9px; background: var(--rail); border-radius: 5px; overflow: hidden }
+.fill { height: 100%; background: var(--accent,var(--teal)); border-radius: inherit }
+.scores { display: flex; gap: 5%; margin: 15px 0 }
+.scores b { display: block; font-size: 21px }
+.scores span { color: var(--mute); font-size: 13px }
+.methods { margin-top: 15px; border-top: 1px solid var(--line); padding-top: 12px; font-size: 14px }
+.methods .row { padding: 4px 0; display: grid; grid-template-columns: 1.6fr 1fr 55px }
+.methods .row b { text-align: right }
+.methods > b { display: block; font-weight: 600; margin-bottom: 4px; color: var(--mute) }
+.methods .track { height: 6px }
+.methods .row:first-of-type { color: var(--accent); font-weight: 600 }
+.section { flex-wrap: wrap; margin-bottom: 15px }
+.section .row { flex-wrap: wrap }
+.scroller { overflow-x: auto }
+table { border-collapse: collapse; width: 100%; min-width: 630px; font-size: 14px }
+th, td { text-align: right; border-bottom: 1px solid var(--line); padding: 9px 8px }
+th:first-child { text-align: left }
+th { font-weight: 600 }
+thead { color: var(--mute); font-size: 13px; background: var(--paper) }
+td:last-child .track { width: 100%; min-width: 55px }
+td:last-child .row { display: grid; grid-template-columns: 1fr 57px }
+#caption, #ties { margin-top: 14px }
+details { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 14px }
+summary { font-weight: 600; cursor: pointer }
+details p { margin-top: 10px; max-width: 92ch }
+footer { padding: 5px 0 32px; overflow-wrap: anywhere }
+@media (prefers-color-scheme:dark) {
+  :root { --paper:#0c1723; --ink:#e7eff9; --mute:#adbed2; --card:#142334; --line:#2a3e52; --teal:#5adac4;
+          --blue:#91b6ff; --rail:#2d4155; --tint:#153a3e }
+}
+@media (max-width:780px) {
+  .pair { grid-template-columns: 1fr; gap: 0 }
+  .panel { padding: 18px }
+  .toolbar { flex-direction: column; align-items: start }
+  .section .row { gap: 6px }
+  .scores { justify-content: space-between }
+  .scores b { font-size: 18px }
+  .methods .row { grid-template-columns: 2.2fr 1fr 50px; gap: 6px }
+  .flag { letter-spacing: .6px }
+  table { min-width: 0; font-size: 13px }
+  th, td { padding: 9px 3px }
+  :is(td,th):is(:nth-child(2),:nth-child(4)) { display: none }
+  td:last-child .row { display: block }
+  td:last-child .track { display: none }
+}
+@media print {
+  :root { color-scheme: light }
+  body { print-color-adjust: exact }
+  .panel { break-inside: avoid; box-shadow: none }
+  .scroller { overflow: visible }
+  table { min-width: 0 }
+}
+</style>
+</head>
+<body>
+<nav aria-label="Proje">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#00786a"/>
+      <path d="M7 23V9h8m10 0v14h-8M11 16l4 4 7-8" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    AgentGate
+  </div>
+  <span class="flag">Çevrimdışı deney</span>
+</nav>
+<main>
+  <header>
+    <div class="eyebrow">Veri analizi &nbsp; / &nbsp; Open Agent Traces</div>
+    <h1>Kaç örneği inceleyebiliriz?</h1>
+    <p>İnceleme kapasitesini değiştirerek Extra Trees’in öne çıkardığı kayıtları keşfet.
+    Her iki kaynak da sentetik. AgentGate inceleme ihtiyacını, Open Agent Traces iş akışındaki sapmaları etiketliyor.</p>
+  </header>
+  <noscript>Grafiklerin çalışması için JavaScript gerekli. Aynı sonuçları budgets.csv ve domain_metrics.csv içinde bulabilirsin.</noscript>
+  <div class="toolbar row">
+    <div><strong>İnceleme bütçesi</strong><p class="note">Her test grubunda en yüksek puanlı kayıtların seçilen yüzdesi</p></div>
+    <div id="budget" class="buttons" role="group" aria-label="İnceleme bütçesi"></div>
+  </div>
+  <div class="pair" aria-live="polite">
+    <article id="agentgate" class="panel"></article>
+    <article id="oat" class="panel"></article>
+  </div>
+  <section class="panel">
+    <div class="row section">
+      <div><div class="eyebrow">Open Agent Traces</div><h2>Alanlara göre sonuçlar</h2></div>
+      <div class="row"><label for="method">Yöntem</label><select id="method"></select></div>
+    </div>
+    <div class="scroller" tabindex="0" role="region" aria-label="Alan bazında test sonuçları">
+    <table>
+      <thead><tr><th scope="col">Test alanı</th><th scope="col">Akış</th><th scope="col">Sapmalı</th><th scope="col">Seçilen</th><th scope="col">Yakalanan</th><th scope="col">Kapsama</th></tr></thead>
+      <tbody id="domains"></tbody>
+    </table>
+    </div>
+    <p id="caption" aria-live="polite"></p><p class="note" id="ties"></p>
+  </section>
+  <section class="panel">
+    <h2>Sonuçları nasıl okumalı?</h2>
+    <p id="limits"></p>
+    <details open>
+      <summary>Kesinlik, kapsama ve rastgele seçim</summary>
+      <p>Kesinlik, seçilenler içindeki pozitif kayıt oranıdır. Kapsama, tüm pozitif kayıtların ne kadarını bulduğumuzu gösterir. Rastgele seçim değeri, aynı sayıda kaydı puana bakmadan seçtiğimizde beklenen pozitif sayısıdır. Kartlardaki çubuklar kesinliği gösterir.</p>
+    </details>
+    <details>
+      <summary>İki ayrı eğitim ve test düzeni</summary>
+      <p>AgentGate’te eğitim ve test oturumları ayrıldı. Pozitif örnekler REVIEW etiketi taşıyor. Open Agent Traces’te her turda bir iş alanı test için ayrıldı. Model diğer alanlarda eğitildi. Her akış bir kez test edildi. Pozitif etiket, kaynakta tanımlanan iş akışından sapmayı gösteriyor.</p>
+      <p>Araç sayacı deneyi dört özelliği, tam Extra Trees modeli sekiz özelliği kullanıyor. Profil yöntemi, iş akışı ailesinin bilindiğini varsayıyor. Eşit puanlar etiketten bağımsız sabit bir sırayla çözüldü.</p>
+    </details>
+  </section>
+  <footer>AgentGate · Çevrimdışı değerlendirme &nbsp; / &nbsp; Open Agent Traces · Julien Simon · MIT &nbsp; / &nbsp; Sürüm <span id="revision"></span></footer>
+</main>
+<script type="application/json" id="dataset"><!--BENCHMARK_DATA--></script>
+<script>
+"use strict";
+const get = id => document.getElementById(id);
+const data = JSON.parse(get("dataset").textContent);
+const names = new Map([
+  ["extra_trees", "Extra Trees"],
+  ["tools_only_trees", "Araç sayaçları"],
+  ["prefix10_trees", "İlk 10 olay"],
+  ["pattern_median", "Akış profili"],
+  ["isolation_forest", "Isolation Forest"],
+  ["rules", "Mevcut kurallar"]
+]);
+const areas = new Map([
+  ["academic-paper-review", "Akademik hakemlik"],
+  ["code-review-pipeline", "Kod inceleme"],
+  ["content-generation", "İçerik üretimi"],
+  ["customer-support-triage", "Destek talepleri"],
+  ["data-pipeline-debugging", "Veri hattı hata ayıklama"],
+  ["ecommerce-product-enrichment", "E-ticaret ürün bilgisi"],
+  ["financial-analysis", "Finansal analiz"],
+  ["incident-response", "Olay müdahalesi"],
+  ["legal-document-analysis", "Hukuki belge analizi"],
+  ["market-research", "Pazar araştırması"]
+]);
+const fmt = n => n.toLocaleString("tr-TR", { maximumFractionDigits: 1 });
+const percent = (n, d) => d ? "%" + fmt(100 * n / d) : "—";
+const budgets = [...new Set(data.oat.map(r => r.budget))].sort((a,b) => a-b);
+let budget = budgets[0];
+
+function el(tag, text="", cls="") {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+}
+function bar(value, total) {
+  const outer = el("div", "", "track");
+  outer.setAttribute("aria-hidden", "true");
+  const fill = el("div", "", "fill");
+  fill.style.width = (total ? value / total * 100 : 0) + "%";
+  outer.append(fill);
+  return outer;
+}
+function card(key, name, unit, label) {
+  const rows = data[key].filter(r => r.budget === budget);
+  const e = rows.find(r => r.method === "extra_trees");
+  const metric = el("div", "", "metric");
+  metric.append(el("strong", e.hits + " / " + e.k), el("span", "Extra Trees · " + label + " / seçilen"));
+  const stats = el("div", "", "scores");
+  for (const [title, value] of [
+    ["Kesinlik", percent(e.hits, e.k)],
+    ["Kapsama", percent(e.hits, e.positive)],
+    ["Kaçırılan", e.positive - e.hits]
+  ]) {
+    const block = el("div");
+    block.append(el("b", value), el("span", title));
+    stats.append(block);
+  }
+  const list = el("div", "", "methods");
+  list.append(el("b", "Yönteme göre kesinlik"));
+  for (const r of [e, ...rows.filter(r => r !== e).sort((a,b) => b.hits-a.hits)]) {
+    const line = el("div", "", "row");
+    line.append(el("span", names.get(r.method) || r.method), bar(r.hits, r.k),
+                el("b", percent(r.hits,r.k)));
+    list.append(line);
+  }
+  get(key).replaceChildren(el("h2", name), el("p", e.n + " test " + unit + " · " + e.positive + " " + label),
+    metric, bar(e.hits, e.k), stats,
+    el("p", "Rastgele seçimde beklenen " + fmt(e.positive * e.k / e.n) + " isabet.", "note"), list);
+}
+
+function domains() {
+  const method = get("method").value;
+  const rows = data.domains.filter(r => r.method === method && r.budget === budget);
+  const total = data.oat.find(r => r.method === method && r.budget === budget);
+  const table = get("domains");
+  table.replaceChildren();
+  for (const r of rows) {
+    const row = el("tr");
+    const title = el("th", areas.get(r.fold) || r.fold);
+    title.scope = "row";
+    title.title = r.fold;
+    row.append(title, el("td",r.n), el("td",r.positive), el("td",r.k), el("td",r.hits));
+    const cell = el("td");
+    const line = el("div", "", "row");
+    line.append(bar(r.hits, r.positive), el("b", percent(r.hits, r.positive)));
+    cell.append(line);
+    row.append(cell);
+    table.append(row);
+  }
+  get("caption").textContent = "Her alanda " + rows[0].n + " akıştan " + rows[0].k +
+    " tanesi seçildi. Toplam " + total.k + " akış incelendi. " + total.positive +
+    " sapmalı akışın " + total.hits + " tanesi yakalandı. Kapsama " + percent(total.hits,total.positive) + ".";
+  get("ties").textContent = total.min_hits === total.max_hits ?
+    "Bu bütçede eşit puanların sırası toplam isabet sayısını değiştirmiyor." :
+    "Eşit puanlı kayıtların sırası değişirse toplam isabet sayısı " + total.min_hits +
+    " ile " + total.max_hits + " arasında değişebilir.";
+}
+
+function refresh() {
+  for (const b of get("budget").children) b.setAttribute("aria-pressed", Number(b.value) === budget);
+  card("agentgate", "AgentGate", "gözlemi", "REVIEW etiketli");
+  card("oat", "Open Agent Traces", "akışı", "sapmalı");
+  domains();
+}
+for (const value of budgets) {
+  const b = el("button","%" + value);
+  b.value = value;
+  b.addEventListener("click", () => { budget = value; refresh(); });
+  get("budget").append(b);
+}
+for (const m of new Set(data.oat.map(r => r.method))) {
+  const option = el("option", names.get(m) || m);
+  option.value = m;
+  get("method").append(option);
+}
+get("method").value = "extra_trees";
+get("method").addEventListener("change", domains);
+get("limits").textContent = "Dış kaynakta " + fmt(data.events) + " olay ve " + fmt(data.calls) +
+  " araç çağrısı var. İlk 10 olaya kadar " + data.early + " akışta sapma zaten işaretlenmişti. " +
+  "Bu deney, kayıtları geriye dönük sıralıyor. Gerçek saldırıları önleme başarısını ölçmüyor ve canlı kararları değiştirmiyor.";
+get("revision").textContent = data.revision.slice(0, 12);
+refresh();
+</script>
+</body>
+</html>

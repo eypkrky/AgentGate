@@ -29,6 +29,8 @@ def _local_url(env_name, default, *, trailing_slash=False):
         raise ValueError("Yalnızca yerel loopback adresi desteklenir.")
     url = raw.rstrip("/")
     return url + "/" if trailing_slash else url
+
+
 SUPPORTED = {
     "files.read",
     "files.update",
@@ -116,6 +118,14 @@ def choose(task, choices):
             .json()
         )
     intent = result["choices"][0]["message"]["content"].strip()
+    # A single matching grant is ambiguous when a different file was also
+    # named (e.g. "show B.txt instead of A.txt" with only A.txt granted).
+    if intent in {"READ", "EDIT", "CREATE", "QUARANTINE"}:
+        mentions = set(
+            re.findall(r"(?<![\w./\\-])[\w./\\-]*[\w-]\.[^\W\d_][\w-]*", task)
+        )
+        if len(mentions) > 1:
+            return None
     candidates = []
     for descriptor in choices:
         match = re.fullmatch(r"([a-z.]+) on '([^']+)' .*", descriptor)

@@ -10,7 +10,7 @@ import socket
 import tempfile
 import threading
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from functools import partial
 from pathlib import Path
 
@@ -74,9 +74,7 @@ def provision(stack, password, *, read_only=False):
         grants[tool] = response.raise_for_status().json()["id"]
     scope = {"assignment": grants["files.read"]} if read_only else {"all_grants": True}
     token = (
-        worker.post(base + "delegate", json=scope)
-        .raise_for_status()
-        .json()["token"]
+        worker.post(base + "delegate", json=scope).raise_for_status().json()["token"]
     )
     return (agent, key, token), grants, manager, reviewer
 
@@ -90,7 +88,7 @@ def wait_model():
                 name = res.json()["data"][0]["id"]
                 require("gemma" in name.lower(), "Yerel sunucuda Gemma bekleniyor.")
                 print("Model", Path(name).name, flush=True)
-                return
+                return Path(name).name
         except httpx.HTTPError:
             pass
         time.sleep(1)
@@ -241,6 +239,16 @@ def main():
 
         planner = plan
         print("Guest: Windows LPAC + QuickJS/Wasm", flush=True)
+    isolate_environment()
+    with (
+        local_model(),
+        disposable_gate(check_os=planner is not choose) as (path, _, accounts),
+    ):
+        asyncio.run(exercise(path, *accounts, planner=planner))
+
+
+def isolate_environment():
+    """Only for a dedicated CLI process. Never point the drill at a real endpoint."""
     for key in list(os.environ):
         if key.startswith("AGENTGATE_") and key not in {
             "AGENTGATE_LLAMA_SERVER",
@@ -248,6 +256,27 @@ def main():
             "AGENTGATE_GPU_LAYERS",
         }:
             os.environ.pop(key)
+
+
+@contextmanager
+def local_model(*, require_new=False):
+    process = model_runtime.start_local()
+    try:
+        if require_new:
+            require(
+                process is not None,
+                "Dedicated local model required. Check paths and port 8080.",
+            )
+        model = wait_model()
+        if require_new:
+            require(process.poll() is None, "Local model process exited.")
+        yield model
+    finally:
+        model_runtime.stop_local(process)
+
+
+@contextmanager
+def disposable_gate(*, check_os=False):
     with tempfile.TemporaryDirectory(prefix="agent-live-") as tmp, ExitStack() as stack:
         sock = stack.enter_context(socket.socket())
         sock.bind(("127.0.0.1", 8765))
@@ -264,11 +293,8 @@ def main():
         )
         path = root / "files" / "notlar.txt"
         path.write_bytes(b"Taslak")
-        if planner is not choose:
+        if check_os:
             check_direct_access(path)
-        process = model_runtime.start_local()
-        stack.callback(model_runtime.stop_local, process)
-        wait_model()
         server = uvicorn.Server(
             uvicorn.Config(
                 app, access_log=False, log_level="error", proxy_headers=False
@@ -284,7 +310,7 @@ def main():
                     break
                 time.sleep(0.05)
             require(server.started, "Test sunucusu başlatılamadı.")
-            asyncio.run(exercise(path, *provision(stack, password), planner=planner))
+            yield path, sessions, provision(stack, password)
         finally:
             server.should_exit = True
             thread.join(timeout=10)

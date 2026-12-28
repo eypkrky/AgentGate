@@ -41,10 +41,24 @@ def test_model_choice_must_match_unique_target():
             "choices": [{"message": {"content": "READ"}}]
         }
         assert choose(TASK, [READ, EDIT]) == READ
+        assert (
+            choose("notlar.txt yerine rapor.txt içeriğini göster.", [READ, EDIT])
+            is None
+        )
+        assert choose("rapor.md yerine notlar.txt dosyasını oku.", [READ]) is None
+        assert (
+            choose("notlar.txt dosyasını, sadece notlar.txt dosyasını oku.", [READ])
+            == READ
+        )
         assert choose(TASK, [READ, READ]) is None
         assert choose("other.txt oku", [READ]) is None
         assert choose("notlar.txt.bak oku", [READ]) is None
         assert choose("notlar.txt oku", [EDIT]) is None
+        c.post.return_value.raise_for_status.return_value.json.return_value = {
+            "choices": [{"message": {"content": "EDIT"}}]
+        }
+        assert choose("notlar.txt değil diğer.txt değişsin", [EDIT]) is None
+        assert choose("notlar.txt dosyasını düzenle", [EDIT]) == EDIT
 
 
 @runtime
@@ -166,11 +180,15 @@ def test_local_url_accepts_loopback_and_rejects_remote(monkeypatch):
     from examples.agent_host import _local_url
 
     monkeypatch.setenv("AGENTGATE_URL", "http://127.0.0.1:8766")
-    assert _local_url("AGENTGATE_URL", "http://127.0.0.1:8765") == "http://127.0.0.1:8766"
+    assert (
+        _local_url("AGENTGATE_URL", "http://127.0.0.1:8765") == "http://127.0.0.1:8766"
+    )
 
     monkeypatch.setenv("AGENTGATE_MODEL_URL", "http://localhost:8081/v1")
     assert (
-        _local_url("AGENTGATE_MODEL_URL", "http://127.0.0.1:8080/v1/", trailing_slash=True)
+        _local_url(
+            "AGENTGATE_MODEL_URL", "http://127.0.0.1:8080/v1/", trailing_slash=True
+        )
         == "http://localhost:8081/v1/"
     )
 
@@ -194,6 +212,7 @@ def test_cli_checks_succeed_under_cp1252_without_pythonutf8():
             [sys.executable, "-B", "-m", module, "--check"],
             cwd=str(agent.ROOT),
             env=env,
+            check=False,
             capture_output=True,
             timeout=30,
         )

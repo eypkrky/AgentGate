@@ -103,6 +103,20 @@ npm.cmd ci --ignore-scripts --prefix isolated
 .\.venv\Scripts\python.exe -B -m app.product.experiment --source synthetic
 ```
 
+## Open Agent Traces ile çevrimdışı karşılaştırma
+
+[Deney protokolü ve sonuçlar](TRACE_BENCHMARK.md) 1.200 yerel sentetik gözlemi ve on alandan 500 sentetik akışı ayrı ayrı sınar. İlk çalıştırmada kaynak dosyalarının indirilmesi gerekir. Sonraki çalıştırmalar çevrimdışıdır. Bu deney canlı kararlara bağlanmaz.
+
+```powershell
+.\.venv\Scripts\python.exe -B -m checks.trace_benchmark --download
+.\.venv\Scripts\python.exe -B -m checks.trace_verify
+Invoke-Item -LiteralPath .\.local\trace-benchmark\rapor.html
+```
+
+## Gerçek ajan davranışı ve insan değerlendirmesi
+
+[Kontrollü Gemma pilotu](BEHAVIOR_PILOT.md) gerçek yerel model ve MCP ile geçici dosyalarda çalışır. Etiketleme formu ayrıca çevrimdışı kullanılabilir. Otomatik testler için `python -B -m pytest -q tests/test_behavior_pilot.py tests/test_human_review.py tests/test_isolated_agent.py` komutunu kullanın.
+
 ## 120 isteğin dağılımı (CSV pilot provası)
 
 [Prova betiği](../checks/pilot.py) geçici bir CSV sipariş kaynağında 16 sipariş açar. Dört destek hesabı farklı simüle IP adresleriyle beşer oturum açar. Her oturumda kendisine ait dört, başka bir çalışana ait iki atama için başvuru yapılır.

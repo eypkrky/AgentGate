@@ -15,7 +15,8 @@
   <a href="LOCAL_AGENTS.md">Windows clients</a> ·
   <a href="ACTIONS.md">REST and MCP</a> ·
   <a href="ARCHITECTURE.md">Architecture</a> ·
-  <a href="VERIFICATION.md">Verification</a>
+  <a href="VERIFICATION.md">Verification</a> ·
+  <a href="TRACE_BENCHMARK.md">Trace benchmark (TR)</a>
 </p>
 
 **AgentGate checks AI agent tool calls before execution.** Grant an agent read access to one report, route edits to an independent reviewer and block access to unrelated files. The console shows both the policy decision and the outcome of requests handled by the gateway.

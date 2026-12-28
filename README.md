@@ -15,7 +15,8 @@
   <a href="docs/LOCAL_AGENTS.md">Windows ajanları</a> ·
   <a href="docs/ACTIONS.md">REST ve MCP</a> ·
   <a href="docs/ARCHITECTURE.md">Mimari</a> ·
-  <a href="docs/VERIFICATION.md">Testler</a>
+  <a href="docs/VERIFICATION.md">Testler</a> ·
+  <a href="docs/TRACE_BENCHMARK.md">Veri deneyi</a>
 </p>
 
 **AgentGate, yapay zekâ ajanlarının araç çağrılarını çalıştırılmadan önce denetler.** Bir ajana raporu okuma yetkisi verebilir, değişiklikleri ikinci bir kişinin onayına gönderebilir ve kapsam dışındaki dosyalara erişimi engelleyebilirsiniz. Her isteğin kararını ve sonucunu panelden izleyebilirsiniz.

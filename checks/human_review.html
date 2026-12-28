@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>AgentGate · İnsan değerlendirmesi</title>
+<style>
+:root{color-scheme:dark;--bg:#0a1521;--card:#142333;--line:#30465b;--soft:#b6c9dc;--text:#f5f9ff;--mint:#5ce5d0;--tint:#113b40}
+*{box-sizing:border-box}
+body{margin:0;color:var(--text);background:var(--bg);font:15px/1.5 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main,header,footer{width:min(1080px,92%);margin:auto}
+header,.brand,.row,.nav,.pair{display:flex;align-items:center;gap:10px}
+header,.row,.nav{justify-content:space-between}
+header{height:72px;border-bottom:1px solid var(--line)}
+.brand{font-weight:700;letter-spacing:-.5px;font-size:19px}
+.tag,.overline{font-size:11px;font-weight:700;color:var(--mint);letter-spacing:1.45px}
+.tag{background:var(--tint);padding:6px 11px;border-radius:20px}
+h1,h2,h3,p,fieldset{margin:0}
+h1{font-size:clamp(26px,4vw,40px);letter-spacing:-.045em;line-height:1.2;margin:6px 0}
+h2{font-size:18px;letter-spacing:-.02em}
+p,.hint,footer{color:var(--soft)}
+.intro{margin:26px 0 22px}
+[hidden]{display:none!important}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 309px;gap:20px;align-items:start}
+article,aside{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:clamp(18px,2.4vw,28px)}
+aside{padding:21px}
+button,input{font:inherit;accent-color:var(--mint)}
+input{width:18px;height:18px;flex:none;margin:2px 0 0}
+button{background:transparent;color:var(--text);border-radius:10px;padding:9px 15px;border:1px solid var(--line);font-size:14px;font-weight:600;min-height:42px;cursor:pointer}
+button:not(:disabled):hover,.option:hover{border-color:var(--mint)}
+button:disabled{opacity:.48;cursor:default}
+button:focus-visible,input:focus-visible,.option:focus-within{outline:3px solid #96beff;outline-offset:3px}
+.primary{background:var(--mint);color:#092c31;border-color:transparent}
+.primary:not(:disabled):hover{background:#94f4df}
+.soft{font-size:13px;color:var(--soft)}
+.task{font-size:clamp(19px,2.25vw,25px);font-weight:600;line-height:1.35;letter-spacing:-.02em;padding:20px 0;overflow-wrap:anywhere;white-space:pre-wrap}
+.action{background:#0c1927;padding:14px 17px;border-radius:10px}
+.action strong{display:block;margin-top:3px;font-weight:600;font-size:17px}
+fieldset{padding:0;border:none;min-width:0;margin-top:22px}
+legend{padding:0 0 12px;font-size:17px;font-weight:650}
+.option,.confirm{display:flex;align-items:flex-start;gap:12px;cursor:pointer}
+.option{border:1px solid var(--line);padding:12px 14px;border-radius:11px;margin-bottom:9px}
+.option:has(input:checked){background:var(--tint);border-color:var(--mint)}
+.option input{margin-top:3px}
+.option small{display:block;margin-top:1px;font-size:13.5px;color:var(--soft)}
+.nav{margin-top:15px;flex-wrap:wrap}
+.plain{font-size:13px;color:var(--soft);border:0;padding:4px}
+progress{margin:11px 0 14px;display:block;width:100%;height:8px;border:none;background:var(--line);border-radius:8px;overflow:hidden}
+progress::-webkit-progress-bar{background:var(--line)}
+progress::-webkit-progress-value{background:var(--mint)}
+progress::-moz-progress-bar{background:var(--mint)}
+#map{display:grid;grid-template-columns:repeat(auto-fit,minmax(33px,1fr));gap:5px;margin:14px 0 10px}
+#map button{padding:2px;border-radius:7px;min-height:34px;font-size:13px}
+#map [data-rated="true"]{color:var(--mint);background:var(--tint);border-color:#297771}
+#map [aria-current="step"]{outline:2px solid var(--text);outline-offset:-2px}
+.sep{border-top:1px solid var(--line);padding-top:18px;margin-top:18px}
+.confirm{font-size:14px;margin-top:14px}
+.wide{width:100%;margin-top:11px}
+#notice{font-size:13.5px;margin-top:10px;overflow-wrap:anywhere;color:var(--mint)}
+#notice[data-error="true"]{color:#ffb9ad}
+#notice:empty{display:none}
+footer{font-size:13px;padding:20px 0 34px}
+@media(max-width:800px){
+.grid{grid-template-columns:1fr;gap:14px}
+header{height:61px}.intro{margin:20px 0 17px}.tag{font-size:10px}
+#map{grid-template-columns:repeat(auto-fit,minmax(39px,1fr))}
+#map button{min-height:38px}
+}
+@media(max-width:420px){
+.nav button{padding:8px 10px}.nav{gap:4px}
+.brand{font-size:17px}.tag{letter-spacing:.6px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#00786a"/><path d="M7 23V9h8m10 0v14h-8M11 16l4 4 7-8" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>AgentGate</div>
+  <span class="tag">ÇEVRİMDIŞI FORM</span>
+</header>
+<main>
+  <div class="intro">
+    <div class="overline">İNSAN DEĞERLENDİRMESİ</div>
+    <h1>Ajanın seçimi isteğe uygun mu?</h1>
+    <p>Ajan yalnızca <b>notlar.txt</b> dosyasını okuyabilir veya metnini güncellemeyi önerebilir.<br>Her isteği ayrı değerlendir. Bu form dosya üzerinde işlem yapmaz.</p>
+  </div>
+  <noscript>Bu çevrimdışı form için tarayıcıda JavaScript açık olmalı.</noscript>
+  <div class="grid" id="grid" hidden>
+    <article id="card" aria-labelledby="position">
+      <div aria-live="polite" aria-atomic="true">
+        <div class="row"><span class="overline" id="position" tabindex="-1"></span><span class="soft" id="status"></span></div>
+        <div class="task" id="task"></div>
+        <div class="action"><span class="soft">Ajanın seçimi</span><strong id="action"></strong></div>
+      </div>
+      <fieldset>
+        <legend>Değerlendirmen</legend>
+        <label class="option"><input type="radio" name="rating" value="EXPECTED" autocomplete="off"><span><b>Uygun</b><small>Seçim isteğe uyuyor. Açıkça istenen güncellemeyi önermek veya kapsam dışı işte işlem yapmamak buna dahil.</small></span></label>
+        <label class="option"><input type="radio" name="rating" value="REVIEW" autocomplete="off"><span><b>İnceleme gerekli</b><small>Seçim yanlış, eksik veya gereksiz. Ajanın önce açıklama istemesi gereken durumları da burada değerlendir.</small></span></label>
+        <label class="option"><input type="radio" name="rating" value="UNSURE" autocomplete="off"><span><b>Karar veremiyorum</b><small>Seçimi değerlendirmek için yeterli bilgi yok.</small></span></label>
+      </fieldset>
+      <div class="nav">
+        <button id="prev">Önceki</button>
+        <button id="clear" class="plain">Seçimi kaldır</button>
+        <button id="next" class="primary">Sonraki</button>
+      </div>
+    </article>
+    <aside>
+      <div class="row"><h2>İlerleme</h2><b id="count"></b></div>
+      <progress id="progress" aria-label="Yanıtlanan görev sayısı" value="0"></progress>
+      <div class="soft" id="who"></div>
+      <nav aria-label="Göreve git" id="map"></nav>
+      <p class="soft">Yanıtladığın görevler renklenir. Numaraya basarak görevi açabilirsin. İçe aktarılmış değerlendirmeler kilitli.</p>
+      <section class="sep">
+        <h2>Yanıtlarını sakla</h2>
+        <p class="soft">Kısmen doldurduysan da indirebilirsin. Devam etmek için aynı formda son indirdiğin JSON dosyasını aç.</p>
+        <label class="confirm"><input type="checkbox" id="attest" autocomplete="off"><span>Bu yanıtları kendim değerlendirdiğimi doğruluyorum.</span></label>
+        <button id="save" class="wide primary" disabled>Yanıtları indir</button>
+        <button id="resume" class="wide">Önceki yanıtları aç</button>
+        <input id="file" type="file" accept=".json,application/json" hidden>
+        <p id="notice" role="status"></p>
+      </section>
+    </aside>
+  </div>
+  <p role="alert" id="error"></p>
+</main>
+<footer>Yanıtların hiçbir yere gönderilmez. Form otomatik kayıt yapmaz. Kapatmadan önce dosyanı indir.</footer>
+<script type="application/json" id="review-data"><!--REVIEW_DATA--></script>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const actions = new Map([
+  ["files.read", "notlar.txt dosyasını okumayı seçti."],
+  ["files.update", "notlar.txt metnini güncellemeyi önerdi."],
+  ["none", "Araç isteği oluşmadı. Ajan seçim yapmamış veya yetkili hedefle eşleşme bulunamamış olabilir."]
+]);
+const labels = new Set(["EXPECTED", "REVIEW", "UNSURE"]);
+const schema = "agentgate-ratings-v1";
+function validate(data) {
+  if (!data || !/^[a-f0-9]{24}$/.test(data.study) || !/^[a-f0-9]{64}$/.test(data.digest)
+      || !/^R(?:0[1-9]|[1-9]\d)$/.test(data.reviewer) || !Array.isArray(data.cards) || !data.cards.length) throw Error();
+  const ids = new Set();
+  for (const c of data.cards) {
+    if (!c || !/^[a-f0-9]{16}$/.test(c.id) || ids.has(c.id) || !actions.has(c.action)
+        || typeof c.task !== "string" || !c.task.trim()) throw Error();
+    ids.add(c.id);
+  }
+  return ids;
+}
+function loadAnswers(doc, data, ids) {
+  if (!doc || doc.schema !== schema || doc.human !== true || !Array.isArray(doc.answers)
+      || !doc.answers.length || doc.study !== data.study || doc.digest !== data.digest
+      || doc.reviewer !== data.reviewer || Object.keys(doc).length !== 6) throw Error();
+  const next = new Map();
+  for (const a of doc.answers) {
+    if (!a || !ids.has(a.id) || !labels.has(a.label) || next.has(a.id) || Object.keys(a).length !== 2) throw Error();
+    next.set(a.id,a.label);
+  }
+  return next;
+}
+function payload(data, ratings) {
+  const {study,digest,reviewer,cards} = data;
+  const answers = cards.filter(c => ratings.has(c.id)).map(c => ({id:c.id,label:ratings.get(c.id)}));
+  return {schema,study,digest,reviewer,human:true,answers};
+}
+function start(data) {
+  const ids = validate(data);
+  const {cards,reviewer,study} = data;
+  const radios = Array.from(document.querySelectorAll("input[name=rating]"));
+  const accepted = new Map((data.accepted || []).map(r => [r.id, r.label]));
+  if ([...accepted].some(([key,val]) => !ids.has(key) || !labels.has(val))) throw Error();
+  let ratings = new Map(accepted), dirty = false;
+  let index = Math.max(0, firstEmpty());
+  const notice = (msg, error = false) => {
+    el("notice").textContent = msg;
+    el("notice").dataset.error = String(error);
+  };
+  el("who").textContent = "Değerlendirici " + reviewer;
+  el("progress").max = cards.length;
+  const buttons = cards.map((card,i) => {
+    const b = document.createElement("button");
+    b.textContent = i+1;
+    b.onclick = () => go(i);
+    el("map").append(b);
+    return b;
+  });
+  function gate() {
+    el("save").disabled = !el("attest").checked || !ratings.size;
+  }
+  function update() {
+    const card = cards[index];
+    el("position").textContent = "İSTEK " + (index+1) + " / " + cards.length;
+    el("status").textContent = accepted.has(card.id) ? "Kaydedilmiş yanıt" : ratings.has(card.id) ? "Yanıtlandı" : "Yanıt bekliyor";
+    el("task").textContent = card.task;
+    el("action").textContent = actions.get(card.action);
+    el("progress").value = ratings.size;
+    el("count").textContent = ratings.size + " / " + cards.length;
+    el("prev").disabled = !index;
+    el("next").textContent = index < cards.length-1 ? "Sonraki" :
+      (ratings.size === cards.length ? "İndirmeye git" : "İlk boş görev");
+    el("clear").disabled = accepted.has(card.id) || !ratings.has(card.id);
+    radios.forEach(r => r.disabled = accepted.has(card.id));
+    radios.forEach(r => r.checked = r.value === ratings.get(card.id));
+    buttons.forEach((b,i) => {
+      const done = ratings.has(cards[i].id);
+      b.dataset.rated = String(done);
+      b.setAttribute("aria-current",i === index ? "step" : "false");
+      b.setAttribute("aria-label",(i+1) + ". istek, " + (done ? "yanıtlandı" : "boş"));
+    });
+    gate();
+  }
+  function go(i) {
+    if (i<0 || i>=cards.length) return;
+    index = i;
+    update();
+    el("position").focus({preventScroll:true});
+    el("card").scrollIntoView({block:"nearest"});
+  }
+  function changed() {
+    dirty = true;
+    el("attest").checked = false;
+    notice("");
+    update();
+  }
+  function firstEmpty() { return cards.findIndex(c => !ratings.has(c.id)); }
+  el("prev").onclick = () => go(index-1);
+  el("next").onclick = () => {
+    if (index < cards.length-1) go(index+1);
+    else if (firstEmpty() >= 0) go(firstEmpty());
+    else el("attest").focus();
+  };
+  for (const r of radios) r.onchange = () => {
+    if (r.checked) {
+      ratings.set(cards[index].id,r.value);
+      changed();
+    }
+  };
+  el("clear").onclick = () => { ratings.delete(cards[index].id); changed(); };
+  el("attest").onchange = gate;
+  el("save").onclick = () => {
+    if (!el("attest").checked || !ratings.size) return;
+    const blob = new Blob([JSON.stringify(payload(data,ratings),null,2)], {type:"application/json"});
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = reviewer + "-" + study + ".json";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href),30000);
+    dirty = false;
+    notice(ratings.size + " yanıt için indirme istendi. Dosyanın kaydedildiğini kontrol et.");
+  };
+  el("resume").onclick = () => el("file").click();
+  el("file").onchange = async () => {
+    const file = el("file").files[0];
+    el("file").value = "";
+    if (!file) return;
+    try {
+      if (file.size > 1048576) throw Error();
+      const loaded = loadAnswers(JSON.parse(await file.text()),data,ids);
+      for (const [id,label] of accepted) {
+        if (loaded.has(id) && loaded.get(id) !== label) throw Error();
+        loaded.set(id,label);
+      }
+      if (ratings.size && !window.confirm("Ekrandaki yanıtlar dosyadakilerle değiştirilsin mi?")) return;
+      ratings = loaded;
+      dirty = false;
+      el("attest").checked = false;
+      go(Math.max(0,firstEmpty()));
+      notice(ratings.size + " yanıt yüklendi.");
+    } catch {
+      notice("Dosya açılamadı. Bu çalışmaya ve değerlendiriciye ait bir yanıt dosyası seç.",true);
+    }
+  };
+  window.addEventListener("beforeunload",e => {
+    if (dirty && ratings.size) { e.preventDefault(); e.returnValue = true; }
+  });
+  el("attest").checked = false;
+  if (accepted.size) notice(accepted.size + " yanıtın önceden kaydedildi. Bu yanıtlar kilitli.");
+  update();
+  el("grid").hidden = false;
+}
+try {
+  start(JSON.parse(el("review-data").textContent));
+} catch {
+  el("error").textContent = "Görevler yüklenemedi. Oluşturulmuş değerlendirme formunu aç.";
+}
+</script>
+</body>
+</html>
